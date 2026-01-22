@@ -107,7 +107,8 @@ public class OcrController {
             @RequestParam(value = "type", required = false) String type,
             @RequestParam(value = "account_id", required = false) String account_id,
             @RequestParam(value = "cell_day", required = false) String cell_day,
-            @RequestParam(value = "cell_date", required = false) String cell_date) {
+            @RequestParam(value = "cell_date", required = false) String cell_date,
+            @RequestParam(value = "saveType", required = false) String saveType) {
     	
     	// 1️⃣ 파일 저장
         File tempFile = saveFile(file);
