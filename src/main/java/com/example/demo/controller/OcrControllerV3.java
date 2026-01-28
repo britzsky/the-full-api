@@ -29,7 +29,6 @@ import org.springframework.web.multipart.MultipartFile;
 import com.example.demo.model.CardReceiptResponse;
 import com.example.demo.parser.BaseReceiptParser;
 import com.example.demo.parser.BaseReceiptParser.Item;
-import com.example.demo.parser.ReceiptParserFactory;
 import com.example.demo.service.AccountService;
 import com.example.demo.service.AiReceiptAnalyzer;
 import com.example.demo.service.CardReceiptParseService;
@@ -37,7 +36,6 @@ import com.example.demo.service.OcrService;
 import com.example.demo.service.OperateService;
 import com.example.demo.utils.BizNoUtils;
 import com.example.demo.utils.DateUtils;
-import com.google.cloud.documentai.v1.Document;
 
 @RestController
 @CrossOrigin(origins = {
@@ -131,10 +129,6 @@ public class OcrControllerV3 {
             // tb_account_purchase_tally 저장 map
             Map<String, Object> accountMap = new HashMap<String, Object>();
             accountMap.put("account_id", account_id);		// account_id 세팅.
-            
-            // 1️⃣ 입력값을 LocalDate로 변환 (기본적으로 2000년대 기준으로 해석됨 → 2025년)
-            //DateTimeFormatter inputFormat = DateTimeFormatter.ofPattern("yy-MM-dd");
-            //LocalDate date = LocalDate.parse(result.meta.saleDate, inputFormat); // 2025-10-09
             
             if (result == null || result.meta == null || result.meta.saleDate == null) {
                 return ResponseEntity.badRequest()
