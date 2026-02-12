@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -118,7 +119,7 @@ public class OcrControllerV4 {
             @RequestParam(value = "payType", required = false) String payType,
             @RequestParam(value = "user_id", required = false) String user_id,
             @RequestParam(value = "cash_receipt_type", required = false) String cash_receipt_type,
-            @RequestParam(value = "total", required = false) int total,
+            @RequestParam(value = "total", required = false, defaultValue = "0") Integer total,
             @RequestParam(value = "use_name", required = false) String use_name) {
 
         // 파일 저장
@@ -133,10 +134,10 @@ public class OcrControllerV4 {
         purchase.put("cell_day", cell_day);
         purchase.put("cell_date", cell_date);
         purchase.put("receipt_type", receiptType);
-        purchase.put("total", total);
+        purchase.put("total", Optional.ofNullable(total).orElse(0));
         purchase.put("payType", payType);
         purchase.put("cashReceiptType", cash_receipt_type);
-        purchase.put("use_name", use_name);
+        purchase.put("use_name", Optional.ofNullable(use_name).orElse(""));
 
         // OCR/파싱 타임아웃용
         ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -248,7 +249,7 @@ public class OcrControllerV4 {
             Integer parsedTotal = (result.totals != null ? result.totals.total : null);
             if (parsedTotal == null || parsedTotal == 0) {
             	// 파싱 실패/0원인 경우 사용자 입력값 사용
-            	purchase.put("total", total);
+            	purchase.put("total", Optional.ofNullable(total).orElse(0));
             } else {
             	purchase.put("total", parsedTotal);
             }
