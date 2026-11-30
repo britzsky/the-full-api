@@ -1318,12 +1318,21 @@ public class AccountService {
 		TallySheetPaymentSave(master);
 	}
 
-	// 같은 ID로 들어온 품목 중 마지막 품목에 기존 키를 남겨 예산미포함 표시가 현재 저장된 품목에 이어지게 한다.
+	// 같은 ID로 들어온 품목에 서로 다른 ID를 나눠 주는 함수.
+	// 응답 순서가 아니라 공급사 원래 키(src_key) 순서로 정해서, 재수집해도 같은 품목이 같은 ID를 받는다.
+	// 원래 키가 가장 큰 품목이 기존 ID를 쓰고, 나머지는 10억 이상 범위의 ID를 받는다.
 	private void assignDistinctSupplierItemIds(List<Map<String, Object>> details,
 			List<Map<String, Object>> saleDetails) {
 		final int collisionRangeStart = 1_000_000_000;
 		Set<Integer> usedIds = new HashSet<>();
-		for (int index = details.size() - 1; index >= 0; index--) {
+		List<Integer> order = new ArrayList<>();
+		for (int i = 0; i < details.size(); i++)
+			order.add(i);
+		order.sort(java.util.Comparator
+				.comparingInt((Integer i) -> (Integer) details.get(i).get("item_id"))
+				.thenComparing((Integer i) -> String.valueOf(details.get(i).get("src_key")),
+						java.util.Comparator.reverseOrder()));
+		for (int index : order) {
 			Map<String, Object> detail = details.get(index);
 			int itemId = (Integer) detail.get("item_id");
 			if (usedIds.add(itemId))
@@ -2191,6 +2200,8 @@ public class AccountService {
 			// qty=1, unitPrice=amount로 저장한다. 실제 입고수량/단가는 note에 참고용으로 남겨둔다.
 			Map<String, Object> detail = new HashMap<>();
 			detail.put("item_id", welstoryDailyItemId(clientOrd, line.get("clientOrdItem")));
+			// ID가 겹칠 때 품목 순서를 정하는 원래 키 (DB에는 저장하지 않음)
+			detail.put("src_key", clientOrd + "|" + line.get("clientOrdItem"));
 			detail.put("sale_id", saleId); // master와 연결되는 FK
 			detail.put("name", line.get("itemName"));
 			detail.put("qty", "1");
@@ -3060,9 +3071,10 @@ public class AccountService {
 
 			Map<String, Object> detail = new HashMap<>();
 			// 아워홈 기본 item_id는 주문키와 순번으로 만들고, 중복은 하루치 저장 전에 처리한다.
-			detail.put("item_id", Math.floorMod(
-					(ordKey + "|" + line.path("ordSeq").asText() + "|" + line.path("foSeq").asText()).hashCode(),
-					1_000_000_000));
+			String srcKey = ordKey + "|" + line.path("ordSeq").asText() + "|" + line.path("foSeq").asText();
+			detail.put("item_id", Math.floorMod(srcKey.hashCode(), 1_000_000_000));
+			// ID가 겹칠 때 품목 순서를 정하는 원래 키 (DB에는 저장하지 않음)
+			detail.put("src_key", srcKey);
 			detail.put("sale_id", saleId);
 			detail.put("name", line.path("goodnm").asText("").strip());
 			// 화면은 금액을 수량 × 단가(부가세 포함)로 다시 계산하므로, 단가는 부가세 포함 마감 단가로 넣는다.
