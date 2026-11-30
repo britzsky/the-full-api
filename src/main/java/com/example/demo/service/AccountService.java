@@ -15,9 +15,11 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.slf4j.Logger;
@@ -1278,6 +1280,7 @@ public class AccountService {
 	@Transactional(rollbackFor = Exception.class)
 	public void SupplierPurchaseSaveOneDay(Map<String, Object> master, List<Map<String, Object>> details,
 			Map<String, Object> saleMaster, List<Map<String, Object>> saleDetails, java.math.BigDecimal rate) {
+		assignDistinctSupplierItemIds(details, saleDetails);
 		// 0) 회계에서 예산미포함(Y)으로 표시한 품목은 재수집 뒤에도 Y로 남긴다 (item_id는 재수집해도 같은 값)
 		java.util.Set<Integer> budgetExcludedIds = new java.util.HashSet<>(
 				accountMapper.PurchaseDetailBudgetExcludedItemIds(master));
@@ -1313,6 +1316,30 @@ public class AccountService {
 		}
 		// 4) 집계표(판가) → 손익표·예산 반영
 		TallySheetPaymentSave(master);
+	}
+
+	// 같은 ID로 들어온 품목 중 마지막 품목에 기존 키를 남겨 예산미포함 표시가 현재 저장된 품목에 이어지게 한다.
+	private void assignDistinctSupplierItemIds(List<Map<String, Object>> details,
+			List<Map<String, Object>> saleDetails) {
+		final int collisionRangeStart = 1_000_000_000;
+		Set<Integer> usedIds = new HashSet<>();
+		for (int index = details.size() - 1; index >= 0; index--) {
+			Map<String, Object> detail = details.get(index);
+			int itemId = (Integer) detail.get("item_id");
+			if (usedIds.add(itemId))
+				continue;
+
+			// 공급사가 만든 ID는 10억 미만이므로 충돌한 품목에는 별도 범위의 키를 부여한다.
+			int distinctId = collisionRangeStart + Math.floorMod(itemId, collisionRangeStart);
+			while (!usedIds.add(distinctId)) {
+				distinctId++;
+				if (distinctId == 2 * collisionRangeStart)
+					distinctId = collisionRangeStart;
+			}
+			detail.put("item_id", distinctId);
+			if (saleDetails != null)
+				saleDetails.get(index).put("item_id", distinctId);
+		}
 	}
 
 	// 재수집 상세 1건이 기존 예산미포함(Y) 품목이면 budget_yn='Y'를 넣는 함수
@@ -2144,8 +2171,7 @@ public class AccountService {
 		// ---- detail row 저장: tb_account_purchase_tally_detail (PK = item_id + sale_id)
 		// ----
 		// 품목 한 줄(clientOrd + clientOrdItem)마다 한 행씩 저장. 하루에 주문(clientOrd)이 여러 건 있을 수 있고
-		// clientOrdItem 번호는 주문 안에서만 유일(주문마다 1번부터 다시 시작)하므로, item_id는 clientOrdItem을
-		// 그대로 쓰지 않고 clientOrd까지 합쳐서 하루 전체에서 유일한 값이 되도록 만든다.
+		// clientOrdItem 번호는 주문 안에서만 유일하므로, 주문번호와 합쳐 기본 item_id를 만든다.
 		for (Map<String, Object> line : lines) {
 			boolean taxable = welstoryIsTaxable(String.valueOf(line.get("taxCode")));
 			// taxCode='CONS'는 가이드상 "소모품"을 의미 -> itemType(상품구분)을 소모품(2)으로 매핑,
@@ -2217,11 +2243,7 @@ public class AccountService {
 		return 1; // 이 soldTo/날짜에 대해 master 1건 저장(=처리 성공)
 	}
 
-	// detail.item_id(int) 생성: clientOrdItem은 "그 주문 안에서만" 유일해서(주문마다 1번부터 다시 시작),
-	// 하루에 여러 주문(clientOrd)이 섞이면 그대로 쓸 수 없다.
-	// clientOrd의 해시값을 상위 자릿수로, clientOrdItem을 하위 2자리로 붙여서 "이 날짜 전체에서 유일한" 정수를 만든다.
-	// clientOrd 문자열 자체의 해시라서 몇 번을 재실행해도, 다른 주문이 추가/삭제돼도 항상 같은 값이 나옴(순서에 의존하지 않음)
-	// -> ON DUPLICATE KEY UPDATE가 매번 같은 행을 정확히 다시 찾아서 안전하게 재실행(idempotent)된다.
+	// 웰스토리 기본 item_id는 주문번호 해시와 품목번호 끝 두 자리로 만들고, 중복은 하루치 저장 전에 처리한다.
 	private int welstoryDailyItemId(String clientOrd, Object clientOrdItem) {
 		int clientOrdHash = Math.abs(clientOrd.hashCode()) % 1_000_000;
 		int itemNo = (int) (welstoryAsLong(clientOrdItem) % 100);
@@ -3037,7 +3059,7 @@ public class AccountService {
 			String ordKey = line.path("ordKeyVal").asText();
 
 			Map<String, Object> detail = new HashMap<>();
-			// item_id: 아워홈 주문키+순번으로 만든 하루 내 고유 정수(재실행해도 같은 값)
+			// 아워홈 기본 item_id는 주문키와 순번으로 만들고, 중복은 하루치 저장 전에 처리한다.
 			detail.put("item_id", Math.floorMod(
 					(ordKey + "|" + line.path("ordSeq").asText() + "|" + line.path("foSeq").asText()).hashCode(),
 					1_000_000_000));
