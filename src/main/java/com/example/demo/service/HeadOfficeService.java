@@ -544,6 +544,46 @@ public class HeadOfficeService {
 		return maxOrder == null ? 1 : maxOrder + 1;
 	}
 
+	// 본사 -> 게시판 -> 첨부 이미지 설명 수정 (파일 1건)
+	public int NoticeFileCaptionUpdate(Map<String, Object> paramMap) {
+		return headOfficeMapper.NoticeFileCaptionUpdate(paramMap);
+	}
+
+	// 본사 -> 게시판 -> 첨부파일 순서 변경 (orders 순서대로 image_order 1부터 재부여)
+	public int NoticeFileReorder(Map<String, Object> paramMap) {
+		return headOfficeMapper.NoticeFileReorder(paramMap);
+	}
+
+	// 본사 -> 게시판 -> 게시글 댓글 목록 조회
+	public List<Map<String, Object>> NoticeCommentList(Map<String, Object> paramMap) {
+		return headOfficeMapper.NoticeCommentList(paramMap);
+	}
+
+	// 본사 -> 게시판 -> 게시글 댓글 등록
+	public int NoticeCommentSave(Map<String, Object> paramMap) {
+		return headOfficeMapper.NoticeCommentSave(paramMap);
+	}
+
+	// 본사 -> 게시판 -> 게시글 댓글 삭제 (본인 댓글만)
+	public int NoticeCommentDelete(Map<String, Object> paramMap) {
+		return headOfficeMapper.NoticeCommentDelete(paramMap);
+	}
+
+	// 본사 -> 게시판 -> 게시글 댓글 수정 (본인 댓글만)
+	public int NoticeCommentUpdate(Map<String, Object> paramMap) {
+		return headOfficeMapper.NoticeCommentUpdate(paramMap);
+	}
+
+	// 본사 -> 게시판 -> 반응 토글: 이미 누른 반응이면 취소(del_yn='Y'), 아니면 등록·복구(del_yn='N')
+	// 반환값: true = 반응이 등록된 상태, false = 취소된 상태
+	public boolean NoticeReactionToggle(Map<String, Object> paramMap) {
+		if (headOfficeMapper.NoticeReactionCancel(paramMap) > 0) {
+			return false;
+		}
+		headOfficeMapper.NoticeReactionSave(paramMap);
+		return true;
+	}
+
 	// 인사 -> 교육 -> 목록 조회
 	public List<Map<String, Object>> EducationList(Map<String, Object> paramMap) {
 		return headOfficeMapper.EducationList(paramMap);

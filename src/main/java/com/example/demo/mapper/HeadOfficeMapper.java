@@ -69,6 +69,14 @@ public interface HeadOfficeMapper {
 	void NoticeFileSave(Map<String, Object> paramMap); 												// 본사 -> 공지사항 -> 첨부파일 저장
 	int NoticeFileDelete(Map<String, Object> paramMap); 											// 본사 -> 공지사항 -> 첨부파일 삭제
 	Integer GetMaxNoticeFileOrder(Map<String, Object> paramMap); 									// 본사 -> 공지사항 -> 첨부파일 image_order 최대값 조회
+	int NoticeFileCaptionUpdate(Map<String, Object> paramMap); 									// 본사 -> 게시판 -> 첨부 이미지 설명 수정
+	int NoticeFileReorder(Map<String, Object> paramMap); 											// 본사 -> 게시판 -> 첨부파일 순서 변경
+	List<Map<String, Object>> NoticeCommentList(Map<String, Object> paramMap); 						// 본사 -> 게시판 -> 댓글 목록 조회
+	int NoticeCommentSave(Map<String, Object> paramMap); 											// 본사 -> 게시판 -> 댓글 등록
+	int NoticeCommentDelete(Map<String, Object> paramMap); 											// 본사 -> 게시판 -> 댓글 삭제
+	int NoticeCommentUpdate(Map<String, Object> paramMap); 											// 본사 -> 게시판 -> 댓글 수정
+	int NoticeReactionCancel(Map<String, Object> paramMap); 										// 본사 -> 게시판 -> 반응 취소 (소프트 삭제)
+	int NoticeReactionSave(Map<String, Object> paramMap); 											// 본사 -> 게시판 -> 반응 등록
 	List<Map<String, Object>> EducationList(Map<String, Object> paramMap); 							// 인사 -> 교육 -> 목록 조회
 	Map<String, Object> EducationDetail(Map<String, Object> paramMap); 								// 인사 -> 교육 -> 상세 조회
 	int EducationSave(Map<String, Object> paramMap); 												// 인사 -> 교육 -> 등록/수정 (upsert)
