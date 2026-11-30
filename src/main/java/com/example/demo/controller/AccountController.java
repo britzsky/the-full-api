@@ -498,17 +498,26 @@ public class AccountController {
 			return recordLockedResponse(lockMessage);
 		}
 
+		// 손익표/예산 재계산 대상 (거래처_연_월 단위로 모아서 저장이 끝난 뒤 한 번씩만 재계산)
+		Map<String, Map<String, Object>> profitLossTargets = new java.util.LinkedHashMap<>();
+
 		// ✅ 한 거래처에 상용(nor)/채용예정(rec) 인원이 같이 있으면 한 번의 저장에
 		//    둘 다 섞여 들어올 수 있어, 하나를 고르지 않고 둘 다 각자 처리한다.
-		iResult += processGeneralRecords(normalRecords, true);
-		iResult += processGeneralRecords(recRecords, false);
+		iResult += processGeneralRecords(normalRecords, true, profitLossTargets);
+		iResult += processGeneralRecords(recRecords, false, profitLossTargets);
 
 		for (Map<String, Object> row : disRecords) {
 			// 파출 지급 저장 시 연/월/일 누락 보정
 			normalizeDispatchRecordDate(row);
 			iResult += accountService.AccountDispatchRecordSave(row);
-			iResult += accountService.processProfitLossV2(row);
+			addProfitLossTarget(profitLossTargets, row);
 			saveRecordHistory(row);
+		}
+
+		// 출근/파출 저장이 모두 끝난 뒤 거래처·월별 손익표, 예산, 소모품 예산을 재계산
+		// (프로시저가 원본 데이터로 그 달 값을 통째로 다시 계산하므로 셀마다 부를 필요가 없음)
+		for (Map<String, Object> target : profitLossTargets.values()) {
+			iResult += accountService.processProfitLossV2(target);
 		}
 
 		JsonObject obj = new JsonObject();
@@ -526,7 +535,9 @@ public class AccountController {
 
 	// 출근부 저장: 상용(bType=true)/채용예정(bType=false) 목록을 공통 로직으로 저장하고
 	// 연차/초과 대장까지 반영한다. AccountRecordSave에서 두 목록에 각각 호출한다.
-	private int processGeneralRecords(List<Map<String, Object>> objRecords, boolean bType) {
+	// 손익 재계산은 profitLossTargets에 거래처/연/월만 모아두고 호출부에서 한 번에 처리한다.
+	private int processGeneralRecords(List<Map<String, Object>> objRecords, boolean bType,
+			Map<String, Map<String, Object>> profitLossTargets) {
 		int iResult = 0;
 		for (Map<String, Object> row : objRecords) {
 
@@ -544,11 +555,10 @@ public class AccountController {
 
 			if (bType) {
 				iResult += accountService.AccountMemberRecordSave(row);
-				iResult += accountService.processProfitLossV2(row);
 			} else {
 				iResult += accountService.AccountMemberRecRecordSave(row);
-				iResult += accountService.processProfitLossV2(row);
 			}
+			addProfitLossTarget(profitLossTargets, row);
 			saveRecordHistory(row);
 
 			if (row.get("type") != null) {
@@ -734,6 +744,18 @@ public class AccountController {
 		// %d: 10진수 정수
 		// %02d: 2자리로 표현하며, 2자리보다 작으면 앞에 0으로 채웁니다.
 		return String.format("%d-%02d-%02d", year, month, day);
+	}
+
+	// 출근부 저장 행의 거래처/연/월을 손익 재계산 대상에 한 번만 등록하는 메서드
+	private void addProfitLossTarget(Map<String, Map<String, Object>> targets, Map<String, Object> row) {
+		String key = row.get("account_id") + "_" + row.get("record_year") + "_" + row.get("record_month");
+		targets.computeIfAbsent(key, k -> {
+			Map<String, Object> target = new HashMap<String, Object>();
+			target.put("account_id", row.get("account_id"));
+			target.put("record_year", row.get("record_year"));
+			target.put("record_month", row.get("record_month"));
+			return target;
+		});
 	}
 
 	// 파출 지급 저장 시 연/월/일 누락 보정
