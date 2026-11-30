@@ -1062,11 +1062,14 @@ public class HeadOfficeController {
 	@PostMapping("HeadOffice/NoticeFilesUpload")
 	public String NoticeFilesUpload(
 		@RequestParam("notice_idx") String noticeIdx,
-		@RequestParam("files") MultipartFile[] files
+		@RequestParam("files") MultipartFile[] files,
+		@RequestParam(value = "captions", required = false) String captionsJson
 	) {
 		JsonObject obj = new JsonObject();
 		try {
 			String noticeIdxText = asText(noticeIdx);
+			// 파일 순서와 같은 순서의 이미지 설명 배열 (JSON 문자열, 없거나 빈 값이면 설명 없음)
+			List<String> captions = parseNoticeCaptions(captionsJson);
 			if (noticeIdxText.isEmpty() || files == null || files.length == 0) {
 				obj.addProperty("code", 400);
 				obj.addProperty("message", "notice_idx 또는 files 파라미터가 비어있습니다.");
@@ -1094,7 +1097,8 @@ public class HeadOfficeController {
 			int availableCount = MAX_HEADOFFICE_DOCUMENT_FILE_COUNT - currentCount;
 			List<Map<String, Object>> insertedFiles = new ArrayList<>();
 
-			for (MultipartFile file : files) {
+			for (int fileIndex = 0; fileIndex < files.length; fileIndex++) {
+				MultipartFile file = files[fileIndex];
 				if (insertedFiles.size() >= availableCount) break;
 				if (file == null || file.isEmpty()) continue;
 
@@ -1108,6 +1112,7 @@ public class HeadOfficeController {
 				saveParam.put("image_order", nextOrder++);
 				saveParam.put("image_path", imagePath);
 				saveParam.put("image_name", safeFileName);
+				saveParam.put("image_caption", fileIndex < captions.size() ? captions.get(fileIndex) : null);
 
 				headOfficeService.NoticeFileSave(saveParam);
 				insertedFiles.add(saveParam);
@@ -1171,9 +1176,193 @@ public class HeadOfficeController {
 		return obj.toString();
 	}
 
+	// 이미지 설명 JSON 배열 문자열을 목록으로 바꾸는 함수 (빈 설명은 null, 200자 초과분은 자름)
+	private List<String> parseNoticeCaptions(String captionsJson) {
+		List<String> captions = new ArrayList<>();
+		if (asText(captionsJson).isEmpty()) return captions;
+		try {
+			JsonArray arr = com.google.gson.JsonParser.parseString(captionsJson).getAsJsonArray();
+			for (int i = 0; i < arr.size(); i++) {
+				String caption = arr.get(i).isJsonNull() ? "" : asText(arr.get(i).getAsString());
+				if (caption.length() > NOTICE_CAPTION_MAX_LENGTH) caption = caption.substring(0, NOTICE_CAPTION_MAX_LENGTH);
+				captions.add(caption.isEmpty() ? null : caption);
+			}
+		} catch (Exception e) {
+			captions.clear();
+		}
+		return captions;
+	}
+
 	private Path resolveNoticeDirPath(String noticeIdxText) {
 		String staticPath = new File(uploadDir).getAbsolutePath();
 		return Paths.get(staticPath, "notice", noticeIdxText).normalize();
+	}
+
+	/*
+	 * part		: 본사
+	 * method 	: NoticeFileReorder
+	 * comment 	: 본사 -> 게시판 -> 첨부파일 순서 변경
+	 *            - orders : 화면 순서대로 나열한 현재 image_order 배열 (중복 없이 최대 10개)
+	 */
+	@PostMapping("HeadOffice/NoticeFileReorder")
+	public String NoticeFileReorder(@RequestBody Map<String, Object> paramMap) {
+		JsonObject obj = new JsonObject();
+		Object ordersObj = paramMap.get("orders");
+		List<Integer> orders = new ArrayList<>();
+		try {
+			if (ordersObj instanceof List) {
+				for (Object o : (List<?>) ordersObj) {
+					orders.add(Integer.parseInt(asText(o)));
+				}
+			}
+		} catch (NumberFormatException e) {
+			orders.clear();
+		}
+		if (asText(paramMap.get("notice_idx")).isEmpty() || orders.isEmpty()
+				|| orders.size() > MAX_HEADOFFICE_DOCUMENT_FILE_COUNT
+				|| new java.util.HashSet<>(orders).size() != orders.size()) {
+			obj.addProperty("code", 400);
+			obj.addProperty("message", "notice_idx 또는 orders 값이 올바르지 않습니다.");
+			return obj.toString();
+		}
+		paramMap.put("orders", orders);
+		headOfficeService.NoticeFileReorder(paramMap);
+		obj.addProperty("code", 200);
+		obj.addProperty("message", "성공");
+		return obj.toString();
+	}
+
+	/*
+	 * part		: 본사
+	 * method 	: NoticeCommentList
+	 * comment 	: 본사 -> 게시판 -> 게시글 댓글 목록 조회
+	 */
+	@GetMapping("HeadOffice/NoticeCommentList")
+	public String NoticeCommentList(@RequestParam Map<String, Object> paramMap) {
+		List<Map<String, Object>> resultList = headOfficeService.NoticeCommentList(paramMap);
+		return new Gson().toJson(resultList);
+	}
+
+	/*
+	 * part		: 본사
+	 * method 	: NoticeCommentSave
+	 * comment 	: 본사 -> 게시판 -> 게시글 댓글 등록 (내용 1000자 제한)
+	 */
+	@PostMapping("HeadOffice/NoticeCommentSave")
+	public String NoticeCommentSave(@RequestBody Map<String, Object> paramMap) {
+		JsonObject obj = new JsonObject();
+		String content = asText(paramMap.get("content"));
+		if (asText(paramMap.get("notice_idx")).isEmpty() || asText(paramMap.get("user_id")).isEmpty()
+				|| content.isEmpty() || content.length() > 1000) {
+			obj.addProperty("code", 400);
+			obj.addProperty("message", "댓글 내용 또는 필수값이 올바르지 않습니다.");
+			return obj.toString();
+		}
+		paramMap.put("content", content);
+		int iResult = headOfficeService.NoticeCommentSave(paramMap);
+		obj.addProperty("code", iResult > 0 ? 200 : 400);
+		obj.addProperty("message", iResult > 0 ? "성공" : "실패");
+		return obj.toString();
+	}
+
+	/*
+	 * part		: 본사
+	 * method 	: NoticeCommentUpdate
+	 * comment 	: 본사 -> 게시판 -> 게시글 댓글 수정 (본인 댓글만, 내용 1000자 제한)
+	 */
+	@PostMapping("HeadOffice/NoticeCommentUpdate")
+	public String NoticeCommentUpdate(@RequestBody Map<String, Object> paramMap) {
+		JsonObject obj = new JsonObject();
+		String content = asText(paramMap.get("content"));
+		if (asText(paramMap.get("idx")).isEmpty() || asText(paramMap.get("user_id")).isEmpty()
+				|| content.isEmpty() || content.length() > 1000) {
+			obj.addProperty("code", 400);
+			obj.addProperty("message", "댓글 내용 또는 필수값이 올바르지 않습니다.");
+			return obj.toString();
+		}
+		paramMap.put("content", content);
+		int iResult = headOfficeService.NoticeCommentUpdate(paramMap);
+		obj.addProperty("code", iResult > 0 ? 200 : 400);
+		obj.addProperty("message", iResult > 0 ? "성공" : "실패");
+		return obj.toString();
+	}
+
+	/*
+	 * part		: 본사
+	 * method 	: NoticeCommentDelete
+	 * comment 	: 본사 -> 게시판 -> 게시글 댓글 삭제 (본인 댓글만)
+	 */
+	@PostMapping("HeadOffice/NoticeCommentDelete")
+	public String NoticeCommentDelete(@RequestBody Map<String, Object> paramMap) {
+		int iResult = headOfficeService.NoticeCommentDelete(paramMap);
+		JsonObject obj = new JsonObject();
+		obj.addProperty("code", iResult > 0 ? 200 : 400);
+		obj.addProperty("message", iResult > 0 ? "성공" : "실패");
+		return obj.toString();
+	}
+
+	// 첨부 이미지 설명 최대 글자 수 (DB VARCHAR(200))
+	private static final int NOTICE_CAPTION_MAX_LENGTH = 200;
+
+	/*
+	 * part		: 본사
+	 * method 	: NoticeFileCaptionSave
+	 * comment 	: 본사 -> 게시판 -> 저장된 첨부 이미지 설명 수정
+	 *            - captions : [{ image_order, caption }] (빈 설명은 설명 삭제)
+	 */
+	@PostMapping("HeadOffice/NoticeFileCaptionSave")
+	public String NoticeFileCaptionSave(@RequestBody Map<String, Object> paramMap) {
+		JsonObject obj = new JsonObject();
+		String noticeIdxText = asText(paramMap.get("notice_idx"));
+		Object captionsObj = paramMap.get("captions");
+		if (noticeIdxText.isEmpty() || !(captionsObj instanceof List)) {
+			obj.addProperty("code", 400);
+			obj.addProperty("message", "notice_idx 또는 captions 값이 올바르지 않습니다.");
+			return obj.toString();
+		}
+		int updated = 0;
+		for (Object item : (List<?>) captionsObj) {
+			if (!(item instanceof Map)) continue;
+			Map<?, ?> row = (Map<?, ?>) item;
+			String orderText = asText(row.get("image_order"));
+			if (orderText.isEmpty()) continue;
+			String caption = asText(row.get("caption"));
+			if (caption.length() > NOTICE_CAPTION_MAX_LENGTH) caption = caption.substring(0, NOTICE_CAPTION_MAX_LENGTH);
+			Map<String, Object> updateParam = new HashMap<>();
+			updateParam.put("notice_idx", noticeIdxText);
+			updateParam.put("image_order", orderText);
+			updateParam.put("image_caption", caption.isEmpty() ? null : caption);
+			updated += headOfficeService.NoticeFileCaptionUpdate(updateParam);
+		}
+		obj.addProperty("code", 200);
+		obj.addProperty("updated", updated);
+		return obj.toString();
+	}
+
+	// 게시글 반응 허용 종류 (프론트 BoardViews.js REACTIONS와 같은 값)
+	private static final java.util.Set<String> NOTICE_REACTION_TYPES = java.util.Set.of(
+			"LIKE", "LOVE", "LAUGH", "WOW", "TOUCHED", "EMPATHY", "CHEER", "SAD");
+
+	/*
+	 * part		: 본사
+	 * method 	: NoticeReactionToggle
+	 * comment 	: 본사 -> 게시판 -> 게시글 반응(좋아요·최고예요·웃겨요 등) 누르기/취소
+	 *            - 응답 active : true = 반응 등록됨, false = 취소됨
+	 */
+	@PostMapping("HeadOffice/NoticeReactionToggle")
+	public String NoticeReactionToggle(@RequestBody Map<String, Object> paramMap) {
+		JsonObject obj = new JsonObject();
+		String reactionType = asText(paramMap.get("reaction_type"));
+		if (asText(paramMap.get("notice_idx")).isEmpty() || asText(paramMap.get("user_id")).isEmpty()
+				|| !NOTICE_REACTION_TYPES.contains(reactionType)) {
+			obj.addProperty("code", 400);
+			obj.addProperty("message", "반응 종류 또는 필수값이 올바르지 않습니다.");
+			return obj.toString();
+		}
+		boolean active = headOfficeService.NoticeReactionToggle(paramMap);
+		obj.addProperty("code", 200);
+		obj.addProperty("active", active);
+		return obj.toString();
 	}
 
 	/*
