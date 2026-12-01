@@ -977,7 +977,7 @@
 		INSERT INTO tb_account_members_dispatch
 		(account_id, member_id, name, phone, rrn, account_number, note, del_yn, dispatch_account, record_year, record_month, position_type)
 		VALUES
-		(#{account_id}, #{member_id}, #{name}, #{phone}, #{rrn}, #{account_number}, #{note}, #{del_yn}, #{dispatch_account}, #{record_year}, #{record_month}, #{position_type})
+		(#{account_id}, #{member_id}, #{name}, #{phone}, #{rrn}, #{account_number}, #{note}, #{del_yn}, #{dispatch_account}, #{record_year}, #{record_month}, NULLIF(#{position_type}, ''))
 		ON DUPLICATE KEY UPDATE
 		name = #{name},
 		phone = #{phone},
@@ -988,7 +988,8 @@
 		dispatch_account = #{dispatch_account},
 		record_year = #{record_year}, 
 		record_month = #{record_month},
-		position_type = #{position_type}
+		<!-- 직책 미지정(빈 문자열)으로 넘어온 기존 파출 인원은 NULL로 저장 -->
+		position_type = NULLIF(#{position_type}, '')
 	</insert>
 	
 	<select id="AccountPropertiesList" parameterType="map" resultType="hashmap">
