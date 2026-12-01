@@ -132,8 +132,10 @@
 	</sql>
 
 	<select id="TallySheetList" parameterType="map" resultType="hashmap">
-		SELECT (SELECT case when add_yn = 'Y' then add_name else name end as name FROM tb_account_mapping WHERE type = amv.type) as name, 
+		SELECT (SELECT case when add_yn = 'Y' then add_name else name end as name FROM tb_account_mapping WHERE type = amv.type) as name,
 			amv.type,
+			<!-- 매핑 마스터의 업체 구분(0 식재료, 1 소모품, 2 복합): 화면에서 식자재 예산 사용금액 계산 시 소모품 제외 기준 -->
+			(SELECT account_type FROM tb_account_mapping WHERE type = amv.type) as account_type,
 			amv.account_id,
 			#{year} as count_year,
 			#{month} as count_month,
@@ -190,6 +192,8 @@
 		SELECT a.account_name,
 			(SELECT case when add_yn = 'Y' then add_name else name end as name FROM tb_account_mapping WHERE type = amv.type) as name,
 			amv.type,
+			<!-- 매핑 마스터의 업체 구분(0 식재료, 1 소모품, 2 복합): 엑셀 식자재 누적 사용금액 계산 시 소모품 제외 기준 -->
+			(SELECT account_type FROM tb_account_mapping WHERE type = amv.type) as account_type,
 			amv.account_id,
 			#{year} as count_year,
 			#{month} as count_month,
