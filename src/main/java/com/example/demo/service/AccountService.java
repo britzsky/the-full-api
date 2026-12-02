@@ -535,6 +535,73 @@ public class AccountService {
 		return iResult;
 	}
 
+	// 여러 줄 INSERT 한 번에 넣을 행 수 (쿼리 하나의 바인딩 변수 수가 너무 커지지 않게 나눔)
+	private static final int RECORD_BULK_CHUNK_SIZE = 500;
+
+	// 행 목록을 RECORD_BULK_CHUNK_SIZE 건씩 나누는 함수
+	public static List<List<Map<String, Object>>> chunkRows(List<Map<String, Object>> rows) {
+		List<List<Map<String, Object>>> chunks = new ArrayList<>();
+		if (rows == null) return chunks;
+		for (int i = 0; i < rows.size(); i += RECORD_BULK_CHUNK_SIZE) {
+			chunks.add(rows.subList(i, Math.min(i + RECORD_BULK_CHUNK_SIZE, rows.size())));
+		}
+		return chunks;
+	}
+
+	// 매퍼 foreach에 넘길 파라미터 맵 (collection="rows")
+	private static Map<String, Object> rowsParam(List<Map<String, Object>> rows) {
+		Map<String, Object> param = new HashMap<>();
+		param.put("rows", rows);
+		return param;
+	}
+
+	// 거래처 -> 출근부 -> 상용/채용예정/파출 출근 기록과 연차·초과 대장을 한 트랜잭션으로 일괄 저장
+	// 셀마다 쿼리를 돌리지 않고 종류별 여러 줄 INSERT/DELETE로 묶어 실행한다.
+	// 반환값은 출근 기록 저장 건수 + 대장 등록 건수 (셀 단건 저장 때와 같은 기준)
+	@Transactional(rollbackFor = Exception.class)
+	public int AccountRecordBulkSave(List<Map<String, Object>> norRows, List<Map<String, Object>> recRows,
+			List<Map<String, Object>> disRows, List<Map<String, Object>> ledgerDeleteKeys,
+			List<Map<String, Object>> annualLedgerRows, List<Map<String, Object>> overLedgerRows) {
+		int iResult = 0;
+
+		// 상용 셀 중 note/salary가 비어 온 행은 기존 값 유지 규칙이 달라 단건 저장으로 처리
+		List<Map<String, Object>> norBulkRows = new ArrayList<>();
+		for (Map<String, Object> row : norRows) {
+			if (row.get("note") == null || row.get("salary") == null) {
+				iResult += accountMapper.AccountMemberRecordSave(row);
+			} else {
+				norBulkRows.add(row);
+			}
+		}
+		for (List<Map<String, Object>> chunk : chunkRows(norBulkRows)) {
+			iResult += accountMapper.AccountMemberRecordBulkSave(rowsParam(chunk));
+		}
+		for (List<Map<String, Object>> chunk : chunkRows(recRows)) {
+			iResult += accountMapper.AccountMemberRecRecordBulkSave(rowsParam(chunk));
+		}
+		for (List<Map<String, Object>> chunk : chunkRows(disRows)) {
+			iResult += accountMapper.AccountDispatchRecordBulkSave(rowsParam(chunk));
+		}
+
+		// 대장은 직원+일자별 기존 데이터를 먼저 지운 뒤 새 행을 등록
+		for (List<Map<String, Object>> chunk : chunkRows(ledgerDeleteKeys)) {
+			accountMapper.AccountAnnualLeaveLedgerBulkDelete(rowsParam(chunk));
+			accountMapper.AccountOverTimeLedgerBulkDelete(rowsParam(chunk));
+		}
+		for (List<Map<String, Object>> chunk : chunkRows(annualLedgerRows)) {
+			iResult += accountMapper.AccountAnnualLeaveLedgerBulkSave(rowsParam(chunk));
+		}
+		for (List<Map<String, Object>> chunk : chunkRows(overLedgerRows)) {
+			iResult += accountMapper.AccountOverTimeLedgerBulkSave(rowsParam(chunk));
+		}
+		return iResult;
+	}
+
+	// 거래처 -> 출근부 -> 저장한 셀들의 변경이력을 한 번에 기록 (호출부에서 실패 시 단건으로 다시 기록)
+	public int AccountRecordHistoryBulkSave(List<Map<String, Object>> rows) {
+		return accountMapper.AccountRecordHistoryBulkSave(rowsParam(rows));
+	}
+
 	// 거래처 -> 기물리스트 조회
 	public List<Map<String, Object>> AccountPropertiesList(Map<String, Object> paramMap) {
 		List<Map<String, Object>> resultList = new ArrayList<>();
@@ -1422,6 +1489,13 @@ public class AccountService {
 	public List<Map<String, Object>> AccountPersonPurchaseTallyListAll(Map<String, Object> paramMap) {
 		List<Map<String, Object>> resultList = new ArrayList<>();
 		resultList = accountMapper.AccountPersonPurchaseTallyListAll(paramMap);
+		return resultList;
+	}
+
+	// 회계 -> 집계표 비교 모달에서 화면(screen)별 집계표 반영 기준 일자별 금액을 조회하는 메서드
+	public List<Map<String, Object>> TallyCompareSourceList(Map<String, Object> paramMap) {
+		List<Map<String, Object>> resultList = new ArrayList<>();
+		resultList = accountMapper.TallyCompareSourceList(paramMap);
 		return resultList;
 	}
 

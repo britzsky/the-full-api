@@ -2,13 +2,19 @@ package com.example.demo.service;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
+import java.util.stream.Collectors;
 
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -337,10 +343,11 @@ public class OperateService {
 		}
 	}
 
-	// 계약서 구분(cor_type 2 = 개인, 그 외 = 법인)에 맞는 조항 목록 JSON (tb_contract_template, 없으면 빈 목록)
+	// 파출은 법인 회사 정보를 사용하며 조항은 전용 양식에서 가져온다.
 	private String contractClauses(Map<String, Object> row) {
-		Map<String, Object> template = operateMapper.ContractTemplate(corType(row.get("cor_type")));
-		return template == null ? "[]" : String.valueOf(template.get("clauses"));
+		int type = ContractHtmlBuilder.isDispatch(row) ? 3
+				: ("2".equals(String.valueOf(row.get("cor_type")).trim()) ? 2 : 1);
+		return templateClauses(type, operateMapper.ContractTemplate(type));
 	}
 
 	// 근로계약서 -> ERP 계약서 보기 PDF (서명 완료 건은 저장된 서명본, 서명 전 건은 현재 조항 양식으로 바로 생성)
@@ -439,18 +446,33 @@ public class OperateService {
 		return new RestTemplate(factory);
 	}
 
-	// 사용자(甲) 구분 값 정리 (2 = 개인, 그 외·빈 값 = 1 법인)
-	public static int corType(Object value) {
-		return "2".equals(String.valueOf(value).trim()) ? 2 : 1;
+	// 조항 양식 구분 (1: 법인, 2: 개인, 3: 법인 파출)
+	public static int templateType(Object value) {
+		return switch (String.valueOf(value).trim()) {
+			case "2" -> 2;
+			case "3" -> 3;
+			default -> 1;
+		};
+	}
+
+	private boolean usesDefaultDispatchClauses(int type, Map<String, Object> template) {
+		return type == 3 && (template == null || "[]".equals(template.get("clauses")));
+	}
+
+	private String templateClauses(int type, Map<String, Object> template) {
+		if (usesDefaultDispatchClauses(type, template)) return ContractHtmlBuilder.defaultDispatchClauses();
+		String clauses = template == null ? "[]" : String.valueOf(template.get("clauses"));
+		return type == 3 ? ContractHtmlBuilder.restoreDispatchClauseLayout(clauses) : clauses;
 	}
 
 	// 근로계약서 -> 구분별 조항 양식 조회 (조항 JSON, 최종 수정 정보, 그 구분의 서명 전 계약서 수)
 	public Map<String, Object> ContractTemplate(int corType) {
 		Map<String, Object> result = new HashMap<>();
 		Map<String, Object> template = operateMapper.ContractTemplate(corType);
-		result.put("clauses", template == null ? "[]" : template.get("clauses"));
-		result.put("mod_dt", template == null ? null : template.get("mod_dt"));
-		result.put("mod_user_id", template == null ? null : template.get("mod_user_id"));
+		boolean showModified = template != null && !usesDefaultDispatchClauses(corType, template);
+		result.put("clauses", templateClauses(corType, template));
+		result.put("mod_dt", showModified ? template.get("mod_dt") : null);
+		result.put("mod_user_id", showModified ? template.get("mod_user_id") : null);
 		result.put("unsigned_count", operateMapper.ContractUnsignedCount(corType));
 		return result;
 	}
@@ -625,6 +647,33 @@ public class OperateService {
 		try (java.io.InputStream in = new org.springframework.core.io.ClassPathResource("templates/contract/web_sign.html").getInputStream()) {
 			return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
 		}
+	}
+
+	public record WebContractDownload(byte[] pdf, String filename) {
+	}
+
+	// 본인 확인을 마친 웹 링크로 계약서 PDF를 내려받는다.
+	public WebContractDownload WebContractPdf(Map<String, Object> paramMap) {
+		Map<String, Object> row = operateMapper.AppContractDetail(paramMap);
+		if (row == null) return null;
+		byte[] pdf;
+		if ("서명완료".equals(row.get("status"))) {
+			pdf = readStoredPdf(row.get("pdf_file_path"));
+			if (pdf == null) return null;
+		} else {
+			if (row.get("contract_dt") == null || String.valueOf(row.get("contract_dt")).isBlank()) {
+				row.put("contract_dt", java.time.LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).toString());
+			}
+			pdf = ContractHtmlBuilder.toPdf(ContractHtmlBuilder.build(row, contractClauses(row)));
+		}
+		String title = ContractHtmlBuilder.isDispatch(row) ? "파출 근로계약서" : "근로계약서";
+		String birth6 = String.valueOf(paramMap.get("birth6"));
+		String filename = java.util.stream.Stream.of(row.get("account_name"), row.get("name"), birth6, title)
+				.filter(java.util.Objects::nonNull)
+				.map(part -> String.valueOf(part).replaceAll("[\\p{Cntrl}\\\\/:*?\"<>|]", "").trim())
+				.filter(part -> !part.isEmpty())
+				.collect(java.util.stream.Collectors.joining("_")) + ".pdf";
+		return new WebContractDownload(pdf, filename);
 	}
 
 	// 열람 후 계약 내용이 바뀌어 서명을 막을 때 앱에 보여줄 안내 문구
@@ -891,6 +940,53 @@ public class OperateService {
 		List<Map<String, Object>> resultList = new ArrayList<>();
 		resultList = operateMapper.AccountRecMemberList(paramMap);
 		return resultList;
+	}
+
+	// 업무일 당일부터 이어지는 휴일까지의 실입사일을 알림 범위로 정합니다.
+	public Map<String, Object> recruitmentJoinWindow(LocalDate today) {
+		Map<YearMonth, Set<String>> holidaysByMonth = new HashMap<>();
+		if (isRecruitmentHoliday(today, holidaysByMonth)) {
+			return Map.of();
+		}
+		LocalDate end = today;
+		while (isRecruitmentHoliday(end.plusDays(1), holidaysByMonth)) {
+			end = end.plusDays(1);
+		}
+		return Map.of("join_start", today.toString(), "join_end", end.toString());
+	}
+
+	private boolean isRecruitmentHoliday(LocalDate date, Map<YearMonth, Set<String>> holidaysByMonth) {
+		if (date.getDayOfWeek().getValue() > 5) {
+			return true;
+		}
+		return holidaysByMonth.computeIfAbsent(YearMonth.from(date), month ->
+				HolidayList(Map.of("year", month.getYear(), "month", month.getMonthValue())).stream()
+						.map(row -> String.valueOf(row.get("holiday_date")))
+						.collect(Collectors.toSet()))
+				.contains(date.toString());
+	}
+
+	// 알림 대상자를 채용상태별로 묶어 건수와 브라우저 확인용 키를 반환합니다.
+	public List<Map<String, Object>> AccountRecJoinTodayCounts(Map<String, Object> paramMap) {
+		Map<String, List<String>> keysByStatus = new LinkedHashMap<>();
+		try {
+			MessageDigest digest = MessageDigest.getInstance("SHA-256");
+			for (Map<String, Object> row : operateMapper.AccountRecJoinTodayList(paramMap)) {
+				String status = (String) row.get("use_yn");
+				String source = status + ":" + row.get("member_id");
+				String key = HexFormat.of().formatHex(digest.digest(source.getBytes(StandardCharsets.UTF_8)));
+				keysByStatus.computeIfAbsent(status, ignored -> new ArrayList<>()).add(key);
+			}
+		} catch (NoSuchAlgorithmException e) {
+			throw new IllegalStateException(e);
+		}
+		return keysByStatus.entrySet().stream()
+				.map(entry -> Map.<String, Object>of(
+						"use_yn", entry.getKey(),
+						"join_count", entry.getValue().size(),
+						"join_date", paramMap.get("join_start"),
+						"join_keys", entry.getValue()))
+				.toList();
 	}
 
 	// 급식사업부 -> 운영 -> 채용관리 -> 현장 채용현황 저장

@@ -82,6 +82,7 @@ public interface OperateMapper {
 	List<Map<String, Object>> AccountMemberAllListExcel(Map<String, Object> paramMap);       	// 급식사업부 -> 운영->현장관리, 인사->현장관리 -> 직원관리 전체엑셀 조회
 	int AccountMembersSave(Map<String, Object> paramMap);										// 급식사업부 -> 운영->현장관리, 인사->현장관리 -> 직원관리 저장
 	List<Map<String, Object>> AccountRecMemberList(Map<String, Object> paramMap); 				// 급식사업부 -> 운영->채용관리 -> 현장 채용현황 조회
+	List<Map<String, Object>> AccountRecJoinTodayList(Map<String, Object> paramMap);				// 오늘 실입사 알림 대상 조회
 	int AccountRecMembersSave(Map<String, Object> paramMap);									// 급식사업부 -> 운영->채용관리 -> 현장 채용현황 저장
 	int AccountRecordSetRecRecordDataSave(Map<String, Object> paramMap);						// 급식사업부 -> 운영->현장관리 채용확정 시, 출근부 적용
 	int AccountRecRecordDataDelete(Map<String, Object> paramMap);								// 급식사업부 -> 운영->현장관리 채용확정 또는 채용취소 시, 채용현황 출근부 삭제 적용

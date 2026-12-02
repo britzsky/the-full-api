@@ -501,18 +501,36 @@ public class AccountController {
 		// 손익표/예산 재계산 대상 (거래처_연_월 단위로 모아서 저장이 끝난 뒤 한 번씩만 재계산)
 		Map<String, Map<String, Object>> profitLossTargets = new java.util.LinkedHashMap<>();
 
+		// 셀마다 쿼리를 따로 돌리지 않도록 저장할 행을 종류별로 모았다가 서비스에서 한 번에 저장한다.
+		List<Map<String, Object>> norSaveRows = new ArrayList<>();
+		List<Map<String, Object>> recSaveRows = new ArrayList<>();
+		// 연차/초과 대장: 직원+일자 키별 삭제 대상, 그리고 그 키의 마지막 셀 기준으로 새로 넣을 대장 행
+		Map<String, Map<String, Object>> ledgerDeleteKeys = new java.util.LinkedHashMap<>();
+		Map<String, Map<String, Object>> annualLedgerRows = new java.util.LinkedHashMap<>();
+		Map<String, Map<String, Object>> overLedgerRows = new java.util.LinkedHashMap<>();
+
 		// ✅ 한 거래처에 상용(nor)/채용예정(rec) 인원이 같이 있으면 한 번의 저장에
 		//    둘 다 섞여 들어올 수 있어, 하나를 고르지 않고 둘 다 각자 처리한다.
-		iResult += processGeneralRecords(normalRecords, true, profitLossTargets);
-		iResult += processGeneralRecords(recRecords, false, profitLossTargets);
+		processGeneralRecords(normalRecords, norSaveRows, ledgerDeleteKeys, annualLedgerRows, overLedgerRows,
+				profitLossTargets);
+		processGeneralRecords(recRecords, recSaveRows, ledgerDeleteKeys, annualLedgerRows, overLedgerRows,
+				profitLossTargets);
 
 		for (Map<String, Object> row : disRecords) {
 			// 파출 지급 저장 시 연/월/일 누락 보정
 			normalizeDispatchRecordDate(row);
-			iResult += accountService.AccountDispatchRecordSave(row);
 			addProfitLossTarget(profitLossTargets, row);
-			saveRecordHistory(row);
 		}
+
+		// 상용/채용예정/파출 출근 기록과 연차·초과 대장을 한 트랜잭션으로 일괄 저장
+		iResult += accountService.AccountRecordBulkSave(norSaveRows, recSaveRows, disRecords,
+				new ArrayList<>(ledgerDeleteKeys.values()), new ArrayList<>(annualLedgerRows.values()),
+				new ArrayList<>(overLedgerRows.values()));
+
+		// 저장한 셀 전체의 변경 이력 기록
+		saveRecordHistories(norSaveRows);
+		saveRecordHistories(recSaveRows);
+		saveRecordHistories(disRecords);
 
 		// 출근/파출 저장이 모두 끝난 뒤 거래처·월별 손익표, 예산, 소모품 예산을 재계산
 		// (프로시저가 원본 데이터로 그 달 값을 통째로 다시 계산하므로 셀마다 부를 필요가 없음)
@@ -533,12 +551,13 @@ public class AccountController {
 		return obj.toString();
 	}
 
-	// 출근부 저장: 상용(bType=true)/채용예정(bType=false) 목록을 공통 로직으로 저장하고
-	// 연차/초과 대장까지 반영한다. AccountRecordSave에서 두 목록에 각각 호출한다.
+	// 출근부 저장: 상용/채용예정 목록을 공통 로직으로 정리해 저장 대상(saveRows)과
+	// 연차/초과 대장 반영 대상을 모은다. 실제 DB 저장은 호출부에서 AccountRecordBulkSave로 한 번에 한다.
+	// 같은 직원+일자 셀이 여러 번 오면 마지막 셀의 대장만 남는다(셀마다 삭제 후 등록하던 결과와 같음).
 	// 손익 재계산은 profitLossTargets에 거래처/연/월만 모아두고 호출부에서 한 번에 처리한다.
-	private int processGeneralRecords(List<Map<String, Object>> objRecords, boolean bType,
-			Map<String, Map<String, Object>> profitLossTargets) {
-		int iResult = 0;
+	private void processGeneralRecords(List<Map<String, Object>> objRecords, List<Map<String, Object>> saveRows,
+			Map<String, Map<String, Object>> ledgerDeleteKeys, Map<String, Map<String, Object>> annualLedgerRows,
+			Map<String, Map<String, Object>> overLedgerRows, Map<String, Map<String, Object>> profitLossTargets) {
 		for (Map<String, Object> row : objRecords) {
 
 			System.out.println("==================  salary  + " + row.get("salary"));
@@ -553,13 +572,8 @@ public class AccountController {
 				}
 			}
 
-			if (bType) {
-				iResult += accountService.AccountMemberRecordSave(row);
-			} else {
-				iResult += accountService.AccountMemberRecRecordSave(row);
-			}
+			saveRows.add(row);
 			addProfitLossTarget(profitLossTargets, row);
-			saveRecordHistory(row);
 
 			if (row.get("type") != null) {
 
@@ -588,8 +602,11 @@ public class AccountController {
 				deleteKeyMap.put("member_id", row.get("member_id"));
 				deleteKeyMap.put("ledger_dt", ledgerDt);
 				deleteKeyMap.put("over_dt", ledgerDt);
-				accountService.AccountAnnualLeaveLedgerDelete(deleteKeyMap);
-				accountService.AccountOverTimeLedgerDelete(deleteKeyMap);
+				// 같은 직원+일자의 앞선 셀에서 모은 대장 행은 이 셀이 지우므로 버린다
+				String ledgerKey = row.get("member_id") + "|" + ledgerDt;
+				ledgerDeleteKeys.put(ledgerKey, deleteKeyMap);
+				annualLedgerRows.remove(ledgerKey);
+				overLedgerRows.remove(ledgerKey);
 
 				// 초과근무 시간 사용이 있는 지 체크.
 				if (iType == 1) {
@@ -729,14 +746,13 @@ public class AccountController {
 				}
 
 				if (!annualMap.isEmpty()) {
-					iResult += accountService.AccountAnnualLeaveLedgerSave(annualMap);
+					annualLedgerRows.put(ledgerKey, annualMap);
 				}
 				if (!overMap.isEmpty()) {
-					iResult += accountService.AccountOverTimeLedgerSave(overMap);
+					overLedgerRows.put(ledgerKey, overMap);
 				}
 			}
 		}
-		return iResult;
 	}
 
 	public static String formatNumbers(int year, int month, int day) {
@@ -810,6 +826,18 @@ public class AccountController {
 			historyMap.put("user_id", row.get("user_id"));
 			accountService.AccountRecordHistorySave(historyMap);
 		} catch (Exception ignored) {
+		}
+	}
+
+	// 출근부 저장한 셀들의 변경 이력을 500건씩 묶어 한 번에 기록한다.
+	// 묶음 등록이 실패하면 그 묶음만 한 줄씩 다시 기록해, 문제 있는 행만 빠지게 한다.
+	private void saveRecordHistories(List<Map<String, Object>> rows) {
+		for (List<Map<String, Object>> chunk : AccountService.chunkRows(rows)) {
+			try {
+				accountService.AccountRecordHistoryBulkSave(chunk);
+			} catch (Exception e) {
+				chunk.forEach(this::saveRecordHistory);
+			}
 		}
 	}
 
@@ -2430,6 +2458,20 @@ public class AccountController {
 		List<Map<String, Object>> resultList = new ArrayList<>();
 
 		resultList = accountService.AccountPersonPurchaseTallyListAll(paramMap);
+
+		return new Gson().toJson(resultList);
+	}
+
+	/*
+	 * part : 회계
+	 * method : TallyCompareSourceList
+	 * comment : 회계 -> 집계표 비교 모달 -> 화면 기준 일자별 금액 조회 (screen: headoffice, accountcard, person, purchase)
+	 */
+	@GetMapping("Account/TallyCompareSourceList")
+	public String TallyCompareSourceList(@RequestParam Map<String, Object> paramMap) {
+		List<Map<String, Object>> resultList = new ArrayList<>();
+
+		resultList = accountService.TallyCompareSourceList(paramMap);
 
 		return new Gson().toJson(resultList);
 	}

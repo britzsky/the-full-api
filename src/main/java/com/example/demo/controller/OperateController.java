@@ -21,6 +21,9 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -748,6 +751,45 @@ public class OperateController {
         }
         paramMap.put("member_type", memberType);
 
+        if ("파출".equals(memberType)) {
+            for (String key : List.of("start_time", "end_time")) {
+                Object raw = paramMap.get(key);
+                if (raw == null || String.valueOf(raw).isBlank()) continue;
+                String value = String.valueOf(raw).trim();
+                if (!value.matches("([01]?\\d|2[0-3]):[0-5]?\\d(:[0-5]\\d)?")) {
+                    return "근로 시작·종료 시각의 시와 분을 확인해 주세요.";
+                }
+                String[] parts = value.split(":");
+                paramMap.put(key, String.format(java.util.Locale.ROOT, "%02d:%02d",
+                        Integer.parseInt(parts[0]), Integer.parseInt(parts[1])));
+            }
+        }
+
+        // 파출 전용 조건은 계약서에 저장해 이후 열람과 서명에서도 같은 값을 사용한다.
+        Object dispatchTerms = paramMap.remove("dispatch_terms");
+        if ("파출".equals(memberType) && dispatchTerms instanceof Map<?, ?> values) {
+            JsonObject terms = new JsonObject();
+            for (String key : List.of("phone", "duration_count", "duration_unit", "work_cycle", "weekly_holiday", "break_am_minutes",
+                    "break_pm_minutes", "separate_breaks", "wage_unit", "bonus", "allowance", "allowance_name1",
+                    "allowance_pay1", "allowance_name2", "allowance_pay2", "pay_cycle", "pay_day", "pay_method")) {
+                if (!(values.get(key) instanceof String value)) continue;
+                value = value.trim();
+                if (value.length() > 100) return "파출 계약 조건은 항목별로 100자까지 입력해 주세요.";
+                if (key.startsWith("allowance_pay") && !value.isEmpty()) {
+                    value = value.replace(",", "");
+                    if (!value.matches("[0-9]{1,10}")) return "기타 수당 금액을 확인해 주세요.";
+                }
+                if ("duration_count".equals(key) && !value.isEmpty() && !value.matches("[0-9]{1,3}")) {
+                    return "계약기간의 일·주·월 수를 확인해 주세요.";
+                }
+                if (key.startsWith("break_") && !value.isEmpty() && !value.matches("[0-9]{1,3}")) {
+                    return "휴게시간을 분 단위로 입력해 주세요.";
+                }
+                terms.addProperty(key, value);
+            }
+            paramMap.put("dispatch_terms", terms.toString());
+        }
+
         // 수기 입력 주민등록번호 (빈 값은 NULL → 직원·파출 정보의 주민번호 사용)
         String rrn = String.valueOf(paramMap.getOrDefault("rrn", "")).trim();
         if (rrn.length() > 50) {
@@ -904,12 +946,14 @@ public class OperateController {
     /*
      * part : 인사
      * method : ContractTemplate
-     * comment : 근로계약서 -> 구분별 조항 양식 조회 (요청: cor_type 1 법인 / 2 개인, 응답: { clauses: [{title, body}], mod_dt, mod_user_id, unsigned_count })
+     * comment : 근로계약서 -> 구분별 조항 양식 조회 (1 법인 / 2 개인 / 3 법인 파출)
      */
     @GetMapping("Operate/ContractTemplate")
     public String ContractTemplate(@RequestParam(value = "cor_type", required = false) String corType) {
-        Map<String, Object> template = operateService.ContractTemplate(OperateService.corType(corType));
+        int type = OperateService.templateType(corType);
+        Map<String, Object> template = operateService.ContractTemplate(type);
         JsonObject obj = new JsonObject();
+        obj.addProperty("template_type", type);
         obj.add("clauses", JsonParser.parseString(String.valueOf(template.get("clauses"))));
         obj.addProperty("mod_dt", template.get("mod_dt") == null ? null : String.valueOf(template.get("mod_dt")));
         obj.addProperty("mod_user_id", template.get("mod_user_id") == null ? null : String.valueOf(template.get("mod_user_id")));
@@ -920,7 +964,7 @@ public class OperateController {
     /*
      * part : 인사
      * method : ContractTemplateSave
-     * comment : 근로계약서 -> 구분별 조항 양식 저장 (요청: cor_type 1 법인 / 2 개인, clauses [{title, body}], user_id / 그 구분의 서명 전 계약서에 바로 반영)
+     * comment : 근로계약서 -> 구분별 조항 양식 저장 (1 법인 / 2 개인 / 3 법인 파출)
      */
     @PostMapping("Operate/ContractTemplateSave")
     public String ContractTemplateSave(@RequestBody Map<String, Object> paramMap) {
@@ -954,7 +998,7 @@ public class OperateController {
         Map<String, Object> param = new HashMap<>();
         param.put("clauses", clauses.toString());
         param.put("user_id", paramMap.get("user_id"));
-        param.put("cor_type", OperateService.corType(paramMap.get("cor_type")));
+        param.put("cor_type", OperateService.templateType(paramMap.get("cor_type")));
         int iResult = operateService.ContractTemplateSave(param);
 
         obj.addProperty("code", iResult > 0 ? 200 : 400);
@@ -1142,6 +1186,32 @@ public class OperateController {
     public String WebContractHtml(@PathVariable("token") String token, @RequestBody Map<String, Object> paramMap) {
         String denied = webContractDenied(token, paramMap);
         return denied != null ? denied : AppContractHtml(paramMap);
+    }
+
+    // 웹 서명 화면의 PDF 다운로드 (브라우저에서 첨부 파일로 저장)
+    @PostMapping("sign/{token}/pdf")
+    public ResponseEntity<?> WebContractPdf(@PathVariable("token") String token,
+            @RequestParam("birth6") String birth6) {
+        Map<String, Object> paramMap = new HashMap<>();
+        paramMap.put("birth6", birth6);
+        Map<String, Object> identification = operateService.WebContractIdentify(token, paramMap);
+        int code = ((Number) identification.get("code")).intValue();
+        if (code != 200) {
+            return ResponseEntity.status(code).cacheControl(CacheControl.noStore())
+                    .contentType(new MediaType("text", "plain", java.nio.charset.StandardCharsets.UTF_8))
+                    .body(identification.get("message"));
+        }
+        var download = operateService.WebContractPdf(paramMap);
+        if (download == null) {
+            return ResponseEntity.notFound().cacheControl(CacheControl.noStore()).build();
+        }
+        String disposition = ContentDisposition.attachment()
+                .filename(download.filename(), java.nio.charset.StandardCharsets.UTF_8)
+                .build().toString();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition)
+                .body(download.pdf());
     }
 
     /*
@@ -1624,10 +1694,35 @@ public class OperateController {
      */
     @GetMapping("Operate/AccountRecMemberList")
     public String AccountRecMemberList(@RequestParam Map<String, Object> paramMap) {
+        paramMap.remove("join_start");
+        paramMap.remove("join_end");
+        if ("Y".equals(paramMap.get("join_today"))) {
+            Map<String, Object> window = operateService.recruitmentJoinWindow(recruitmentToday());
+            if (window.isEmpty()) return "[]";
+            paramMap.putAll(window);
+        }
         List<Map<String, Object>> resultList = new ArrayList<>();
         resultList = operateService.AccountRecMemberList(paramMap);
 
         return new Gson().toJson(resultList);
+    }
+
+    // 상단 알림에 표시할 실입사 건수를 채용상태별로 조회합니다.
+    @GetMapping("Operate/AccountRecJoinTodayCounts")
+    public List<Map<String, Object>> AccountRecJoinTodayCounts(
+            @RequestParam(name = "user_id", defaultValue = "") String userId) {
+        if (userId.isBlank()) {
+            return List.of();
+        }
+        Map<String, Object> window = operateService.recruitmentJoinWindow(recruitmentToday());
+        if (window.isEmpty()) return List.of();
+        Map<String, Object> params = new HashMap<>(window);
+        params.put("user_id", userId.trim());
+        return operateService.AccountRecJoinTodayCounts(params);
+    }
+
+    private LocalDate recruitmentToday() {
+        return LocalDate.now(ZoneId.of("Asia/Seoul"));
     }
 
     /*

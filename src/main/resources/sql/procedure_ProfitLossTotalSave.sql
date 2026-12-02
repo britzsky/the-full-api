@@ -1,9 +1,3 @@
--- 거래처별 월 손익표(인원추산·매출·매입·인건·간접·영업이익)를 계산해 tb_account_managerment_table에 저장하는 프로시저
--- 강남(20250819193630)은 인원추산을 항상 생계비(2)/일반식대(2) 기준으로 계산한다.
--- 식자재는 원가 기준이다: 웰스토리·아워홈(2026-11~)은 집계표(판가)에서 이익률 차액을 뺀다.
-DROP PROCEDURE IF EXISTS `the_full`.`ProfitLossTotalSave`;
-
-
 CREATE PROCEDURE `the_full`.`ProfitLossTotalSave`(
     IN p_year INT,
     IN p_month INT,
@@ -83,6 +77,19 @@ BEGIN
 		WHERE account_id = p_account_id
 		LIMIT 1;
 
+		-- ③-1 2026년부터는 연도별 식단가(해당 연도 최신 행)로 1일 식단가·생계비를 덮어쓴다.
+		--     행이 없거나 값이 0(미입력)이면 위에서 읽은 현재 단가(tb_account_info)를 그대로 쓴다. 2025년 이하는 현재 단가.
+		IF p_year >= 2026 THEN
+			SELECT IF(diet_price > 0, diet_price, v_diet_price),
+			       IF(basic_price > 0, basic_price, v_basic_price)
+			  INTO v_diet_price, v_basic_price
+			  FROM tb_account_dietprice_year_history
+			 WHERE account_id = p_account_id
+			   AND price_year = v_year
+			 ORDER BY update_dt DESC, idx DESC
+			 LIMIT 1;
+		END IF;
+
 		-- [추가] 감가상각 계산
 		IF v_upfront_cost > 0 AND v_contract_start IS NOT NULL AND v_contract_end IS NOT NULL THEN
 		    SET v_total_months = PERIOD_DIFF(
@@ -140,6 +147,7 @@ BEGIN
 		AND DATE_FORMAT(T.saleDate, '%Y') = v_year
 		AND DATE_FORMAT(T.saleDate, '%m') = v_month
 		AND T2.itemType in (1,3)
+		AND T2.budget_yn = 'N'
         AND T.type = 1008;
 
         -- 매입내역 (개인구매)에서 내역에서 소모품, 식자재 구하기(소모품)
@@ -152,6 +160,7 @@ BEGIN
 		AND DATE_FORMAT(T.saleDate, '%Y') = v_year
 		AND DATE_FORMAT(T.saleDate, '%m') = v_month
 		AND T2.itemType = 2
+		AND T2.budget_yn = 'N'
         AND T.type = 1008;
 
         -- account_type 구하기
@@ -308,6 +317,7 @@ BEGIN
 				      AND YEAR(T.saleDate) = v_year
 				      AND MONTH(T.saleDate) = v_month
 				      AND T2.itemType IN (1, 3)
+				      AND T2.budget_yn = 'N'
 				      AND T.type = v_type;
 
 				    SET v_food_cost =
@@ -324,6 +334,7 @@ BEGIN
 				      AND YEAR(T.saleDate) = v_year
 				      AND MONTH(T.saleDate) = v_month
 				      AND T2.itemType = 2
+				      AND T2.budget_yn = 'N'
 				      AND T.type = v_type;
 
 				    SET v_etc_cost =
