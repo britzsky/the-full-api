@@ -75,6 +75,14 @@ public interface AccountMapper {
 	int AccountAnnualLeaveLedgerSave(Map<String, Object> paramMap);										// 출근부 -> 연차관리 저장
 	int AccountOverTimeLedgerDelete(Map<String, Object> paramMap);										// 출근부 -> 초과관리 기존 데이터 삭제
 	int AccountOverTimeLedgerSave(Map<String, Object> paramMap);										// 출근부 -> 초과관리 저장
+	int AccountMemberRecordBulkSave(Map<String, Object> paramMap);										// 출근부 -> 상용 출근 기록 일괄 저장 (rows)
+	int AccountMemberRecRecordBulkSave(Map<String, Object> paramMap);									// 출근부 -> 채용예정 출근 기록 일괄 저장 (rows)
+	int AccountDispatchRecordBulkSave(Map<String, Object> paramMap);									// 출근부 -> 파출 출근 기록 일괄 저장 (rows)
+	int AccountRecordHistoryBulkSave(Map<String, Object> paramMap);										// 출근부 -> 변경이력 일괄 기록 (rows)
+	int AccountAnnualLeaveLedgerBulkDelete(Map<String, Object> paramMap);								// 출근부 -> 연차대장 직원+일자별 일괄 삭제 (rows)
+	int AccountOverTimeLedgerBulkDelete(Map<String, Object> paramMap);									// 출근부 -> 초과대장 직원+일자별 일괄 삭제 (rows)
+	int AccountAnnualLeaveLedgerBulkSave(Map<String, Object> paramMap);									// 출근부 -> 연차대장 일괄 등록 (rows)
+	int AccountOverTimeLedgerBulkSave(Map<String, Object> paramMap);									// 출근부 -> 초과대장 일괄 등록 (rows)
 	List<Map<String, Object>> AccountMappingList(String account_id); 									// 현장 -> 집계표 -> 영수증 매장 확인 조회
 	String AccountIdByWelstorySoldTo(String soldTo);													// 회계 -> 웰스토리 account_id 조회
 	String AccountIdByOurhomeBusiplcd(String busiplcd);												// 아워홈 사업장코드로 account_id 조회
@@ -155,6 +163,7 @@ public interface AccountMapper {
 	List<Map<String, Object>> AccountPersonPurchaseTallyList(Map<String, Object> paramMap); 			// 회계 -> 개인구매 관리 -> 개인구매 조회
 	List<Map<String, Object>> AccountPersonPurchaseDetailList(Map<String, Object> paramMap); 			// 회계 -> 개인구매 관리 -> 개인구매 상세 조회
 	List<Map<String, Object>> AccountPersonPurchaseTallyListAll(Map<String, Object> paramMap); 			// 회계 -> 개인구매 영수증 마감 자료 전체 조회 (account_id 무관)
+	List<Map<String, Object>> TallyCompareSourceList(Map<String, Object> paramMap); 					// 회계 -> 집계표 비교용 화면 기준 일자별 금액 조회
 	List<Map<String, Object>> AccountPurchaseTallyV2List(Map<String, Object> paramMap); 				// 회계 -> 매입(본사용) 조회
 	int AccountPurchaseTallyV2Save(Map<String, Object> paramMap);										// 회계 -> 매입(본사용) 저장
 	int AccountDispatchMemberDelete(Map<String, Object> paramMap);										// 긴급인력 파출 회원 정보 삭제

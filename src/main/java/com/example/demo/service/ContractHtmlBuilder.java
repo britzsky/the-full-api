@@ -22,6 +22,9 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.web.util.HtmlUtils;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
 import com.openhtmltopdf.outputdevice.helper.BaseRendererBuilder.FontStyle;
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
@@ -32,6 +35,49 @@ public final class ContractHtmlBuilder {
 
 	private static final String TEMPLATE_PATH = "templates/contract/labor_contract.html";
 	private static volatile String template;
+	private static final String DISPATCH_DIR = "templates/contract/";
+	private static final class DispatchResources {
+		private static final String TEMPLATE = readTemplate(DISPATCH_DIR + "labor_contract_dispatch.html");
+		private static final String CLAUSES = readTemplate(DISPATCH_DIR + "dispatch_clauses.json");
+	}
+
+	static boolean isDispatch(Map<String, Object> row) {
+		return "파출".equals(row.get("member_type"));
+	}
+
+	static String defaultDispatchClauses() {
+		return DispatchResources.CLAUSES;
+	}
+
+	// 앞서 저장된 양식에서 기본 문구와 일치하는 줄만 원본 표기로 맞춘다.
+	static String restoreDispatchClauseLayout(String clausesJson) {
+		var clauses = JsonParser.parseString(clausesJson).getAsJsonArray();
+		for (JsonElement item : clauses) {
+			JsonObject clause = item.getAsJsonObject();
+			String body = clause.get("body").getAsString()
+					.replaceAll("(?m)^\\h*[※*]\\h*만 65세 미만 고용보험비 0\\.9% 공제\\h*\\n?", "")
+					.replace("1. 근무일 / 휴일 : {{work_cycle}} {{week_work_days}}일 근무, 주휴일 매주 {{weekly_holiday}}요일",
+							"1. 근무일 / 휴일 : 매주 {{week_work_days}}일{{daily_work}} 근무, 주휴일 매주 {{weekly_holiday}}요일")
+					.replace("까지\n    (휴게시간 오전 {{break_am_minutes}}분, 오후 {{break_pm_minutes}}분)",
+							"까지(휴게시간 {{break_minutes}})")
+					.replace("1주일에 12시간 한도로 근로시간을 연장할 수 있다.",
+							"1주일에 12시간 한도로 근로시간을\n    연장할 수 있다.")
+					.replace("1. 임금\n    1) 시·일·월급 구분 : {{wage_unit}}급 {{base_pay}}원",
+							"1. 임     금\n    1) 시     간 : {{wage_unit}} 급 : {{base_pay}}원")
+					.replace("시     간 : {{wage_unit}} 급 : {{base_pay}}원",
+							"{{wage_hour}}     간 : {{wage_unit}} 급 : {{base_pay}} 원")
+					.replace("수당 월 {{allowance_pay1}}원", "수당 월 {{allowance_pay1}} 원")
+					.replace("수당 월 {{allowance_pay2}}원", "수당 월 {{allowance_pay2}} 원")
+					.replace("2) 상여금 : {{bonus}}", "2) 상 여 금 : {{bonus}}")
+					.replace("{{allowance_name1}} 수당 월 {{allowance_pay1}}원, {{allowance_name2}} 수당 월 {{allowance_pay2}}원",
+							"({{allowance_name1}})수당 월 {{allowance_pay1}}원, ({{allowance_name2}})수당 월 {{allowance_pay2}}원")
+					.replace("2. 지급일 : {{pay_cycle}} {{pay_day}} (휴일의 경우는 전일 지급)",
+							"2. 지 급 일 : {{pay_cycle}} {{pay_day}}(휴일의 경우는 전일 지급)")
+					.stripTrailing();
+			clause.addProperty("body", body);
+		}
+		return clauses.toString();
+	}
 	// 앱 서명칸에서 보낸 서명 이미지 형식 (PNG data URL)
 	private static final java.util.regex.Pattern SIGN_IMAGE_PATTERN = java.util.regex.Pattern
 			.compile("data:image/png;base64,[A-Za-z0-9+/=]+");
@@ -47,20 +93,26 @@ public final class ContractHtmlBuilder {
 	// 계약서 1건(ContractDetail·AppContractDetail 조회 결과)과 조항 목록
 	// JSON(tb_contract_template.clauses)으로 양식 HTML 완성
 	public static String build(Map<String, Object> row, String clausesJson) {
-		String html = loadTemplate().replace("{{clauses}}", clauseRows(clausesJson));
+		boolean dispatch = isDispatch(row);
+		String html = dispatch
+				? DispatchResources.TEMPLATE.replace("{{clauses}}", dispatchSections(clausesJson))
+				: loadTemplate().replace("{{clauses}}", clauseRows(clausesJson));
 
+		if (dispatch) html = html.replace("{{intro_name}}", underline(text(row.get("name")), 5));
 		html = html.replace("{{name}}", text(row.get("name")));
 		html = html.replace("{{rrn}}", text(row.get("rrn")));
 		html = html.replace("{{address}}", text(row.get("address")));
-		html = html.replace("{{contract_period}}", contractPeriod(row));
+		if (!dispatch) html = html.replace("{{contract_period}}", contractPeriod(row));
 
 		// 제3조·제4조 시간 값 (소수점 끝 0 제거)
 		for (String key : new String[] { "day_work_hours", "month_work_hours", "week_work_days", "break_hours",
 				"ot_hours", "night_hours", "holiday_hours", "probation_months" }) {
-			html = html.replace("{{" + key + "}}", number(row.get(key)));
+			html = html.replace("{{" + key + "}}", dispatchValue(dispatch, number(row.get(key)), 2));
 		}
-		html = html.replace("{{start_time}}", text(row.get("start_time")));
-		html = html.replace("{{end_time}}", text(row.get("end_time")));
+		String startTime = text(row.get("start_time"));
+		String endTime = text(row.get("end_time"));
+		html = html.replace("{{start_time}}", dispatch ? dispatchClock(startTime) : startTime);
+		html = html.replace("{{end_time}}", dispatch ? dispatchClock(endTime) : endTime);
 		html = html.replace("{{break_times}}", breakTimes(row));
 		html = html.replace("{{job_name}}", text(row.get("job_name")));
 		html = html.replace("{{work_place}}", text(row.get("work_place")));
@@ -68,14 +120,15 @@ public final class ContractHtmlBuilder {
 		// 제7조 임금표 금액 (천 단위 콤마, 0·빈 값은 엑셀 양식처럼 '-')
 		for (String key : new String[] { "total_pay", "base_pay", "meal_pay", "car_pay", "child_pay",
 				"annual_leave_pay", "ot_pay", "holiday_pay", "night_pay" }) {
-			html = html.replace("{{" + key + "}}", money(row.get(key)));
+			String formatted = money(row.get(key));
+			html = html.replace("{{" + key + "}}", dispatch ? underline("-".equals(formatted) ? "" : formatted, 6) : formatted);
 		}
 
 		// 작성일자 (yyyy-MM-dd, 비어 있으면 빈칸, 앱 서명 화면에서 날짜를 바꿔 넣을 수 있게 칸마다 id 부여)
 		String[] date = text(row.get("contract_dt")).split("-");
-		html = html.replace("{{contract_year}}", "<span id=\"cd_y\">" + (date.length == 3 ? date[0] : "") + "</span>");
-		html = html.replace("{{contract_month}}", "<span id=\"cd_m\">" + (date.length == 3 ? String.valueOf(Integer.parseInt(date[1])) : "") + "</span>");
-		html = html.replace("{{contract_day}}", "<span id=\"cd_d\">" + (date.length == 3 ? String.valueOf(Integer.parseInt(date[2])) : "") + "</span>");
+		html = html.replace("{{contract_year}}", dateSlot(dispatch, "cd_y", date.length == 3 ? date[0] : dispatch ? "20" : "", 4));
+		html = html.replace("{{contract_month}}", dateSlot(dispatch, "cd_m", date.length == 3 ? String.valueOf(Integer.parseInt(date[1])) : "", 2));
+		html = html.replace("{{contract_day}}", dateSlot(dispatch, "cd_d", date.length == 3 ? String.valueOf(Integer.parseInt(date[2])) : "", 2));
 
 		// 근로자 서명 이미지 (서명 PDF 생성 때만 들어옴, PNG data URL 형식만 허용)
 		String signImage = row.get("sign_image") == null ? "" : String.valueOf(row.get("sign_image"));
@@ -84,11 +137,11 @@ public final class ContractHtmlBuilder {
 				: "");
 
 		// 사용자(甲) 회사 정보와 인감 (직원 구분 cor_type 2 = 개인 더채움, 그 외·파출 = 법인 주식회사 더채움)
-		boolean personal = "2".equals(text(row.get("cor_type")));
+		boolean personal = !dispatch && "2".equals(text(row.get("cor_type")));
 		html = html.replace("{{corp_name}}", personal ? "더채움" : "주식회사 더채움");
 		html = html.replace("{{corp_addr}}", personal
 				? "인천광역시 계양구 장제로927번길 4, 3층(방축동)"
-				: "경기도 수원시 권선구 금호로 210, 401,501,502호");
+				: dispatch ? "경기도 수원시 권선구 금호로 210, 401, 501, 502호" : "경기도 수원시 권선구 금호로 210, 401,501,502호");
 		html = html.replace("{{corp_bizno}}", personal ? "175-05-00954" : "875-87-02456");
 		html = html.replace("{{seal_img}}", "<img src=\"" + sealImage(personal
 				? "templates/contract/seal_personal.png"
@@ -99,7 +152,203 @@ public final class ContractHtmlBuilder {
 		html = html.replace("{{sign_info}}", signDt.isEmpty() ? ""
 				: "<div class=\"signinfo\">전자서명 일시 : " + signDt + "</div>");
 
+		return dispatch ? fillDispatchTerms(html, row) : html;
+	}
+
+	// 파출 양식은 각 조항을 제목과 본문으로 나누어 문단으로 표시한다.
+	private static final java.util.regex.Pattern DISPATCH_LABEL_LINE =
+			java.util.regex.Pattern.compile("^([ \\t]*)([^:]{1,45}?)\\s*:\\s+(.*)$");
+
+	private static String dispatchSections(String clausesJson) {
+		StringBuilder sections = new StringBuilder();
+		for (JsonElement item : JsonParser.parseString(clausesJson).getAsJsonArray()) {
+			JsonObject clause = item.getAsJsonObject();
+			sections.append("<section class=\"clause\"><h2>").append(text(clause.get("title").getAsString()))
+					.append("</h2>");
+			String[] lines = clause.get("body").getAsString().split("\n", -1);
+			Map<String, Double> shortest = new java.util.HashMap<>();
+			Map<String, Double> widths = new java.util.HashMap<>();
+			var labels = new java.util.regex.Matcher[lines.length];
+			double[] labelWidths = new double[lines.length];
+			for (int i = 0; i < lines.length; i++) {
+				var match = DISPATCH_LABEL_LINE.matcher(lines[i]);
+				if (match.matches()) {
+					String label = match.group(2).replace("{{wage_hour}}", "시");
+					if (label.contains("{{")) continue;
+					labels[i] = match;
+					labelWidths[i] = labelEm(label);
+					shortest.merge(match.group(1), labelWidths[i], Math::min);
+				}
+			}
+			// 긴 항목 하나가 짧은 항목의 콜론을 멀리 밀지 않도록 한다.
+			for (int i = 0; i < lines.length; i++) {
+				var match = labels[i];
+				if (match == null) continue;
+				String indent = match.group(1);
+				if (labelWidths[i] - shortest.get(indent) > 3) {
+					labels[i] = null;
+				} else {
+					widths.merge(indent, labelWidths[i], Math::max);
+				}
+			}
+			for (int i = 0; i < lines.length; i++) {
+				var match = labels[i];
+				sections.append("<div class=\"ln\">");
+				if (match == null) {
+					sections.append(HtmlUtils.htmlEscape(lines[i]));
+				} else {
+					sections.append(HtmlUtils.htmlEscape(match.group(1)))
+							.append("<span class=\"label\" style=\"width:")
+							.append(widths.get(match.group(1)) + 0.25).append("em\">")
+							.append(HtmlUtils.htmlEscape(match.group(2))).append("</span>: ")
+							.append(HtmlUtils.htmlEscape(match.group(3)));
+				}
+				sections.append("</div>");
+			}
+			sections.append("</section>");
+		}
+		return sections.toString();
+	}
+
+	private static String dispatchValue(boolean dispatch, String value, int width) {
+		return dispatch ? underline(value, width) : value;
+	}
+
+	private static String underline(String value, int width) {
+		return "<span class=\"blank\" style=\"min-width:" + width + "em\">"
+				+ (value.isEmpty() ? "&nbsp;" : value) + "</span>";
+	}
+
+	private static String slot(String value, int width) {
+		return "<span class=\"slot\" style=\"min-width:" + width + "em\">" + value + "</span>";
+	}
+
+	private static String dateSlot(boolean dispatch, String id, String value, int width) {
+		String field = "<span id=\"" + id + "\">" + value + "</span>";
+		return dispatch ? slot(field, width) : field;
+	}
+
+	private static String dispatchClock(String time) {
+		String[] parts = time.split(":");
+		return underline(parts.length > 1 ? parts[0] : "", 2) + "시 "
+				+ underline(parts.length > 1 ? parts[1] : "", 2) + "분";
+	}
+
+	private static String markedChoice(String label, boolean selected) {
+		return "<span class=\"choice\">" + label + "(<span class=\"mark\">"
+				+ (selected ? "●" : "&nbsp;") + "</span>)</span>";
+	}
+
+	// 선택 표시 타원 크기 (em): 너비는 글자 수 + 좌우 여백, 높이는 글자 높이보다 조금 크게
+	private static final double CIRCLE_HEIGHT_EM = 1.25;
+	private static final double CIRCLE_PX_PER_EM = 60;
+	private static final Map<Integer, String> ELLIPSE_IMAGES = new java.util.concurrent.ConcurrentHashMap<>();
+
+	// PDF 글꼴(Noto Sans KR) 한글 한 글자 폭(em)
+	private static final double HANGUL_ADVANCE_EM = 0.92;
+
+	// 글자 수가 많을수록 타원 양 끝이 좁아져 글자 폭에 비례한 여백을 더 둠
+	private static double circleWidthEm(int length) {
+		return Math.round((length * HANGUL_ADVANCE_EM * 1.15 + 0.6) * 100) / 100.0;
+	}
+
+	// 타원 안에서 글자를 가운데 두는 왼쪽 여백
+	private static double circlePaddingEm(int length) {
+		return Math.round((circleWidthEm(length) - length * HANGUL_ADVANCE_EM) / 2 * 100) / 100.0;
+	}
+
+	// 글자 수별 타원 테두리 PNG (PDF 렌더러가 CSS 타원 테두리를 어긋나게 그려 이미지로 그림)
+	private static String ellipseImage(int length) {
+		return ELLIPSE_IMAGES.computeIfAbsent(length, n -> {
+			int width = (int) Math.round(circleWidthEm(n) * CIRCLE_PX_PER_EM);
+			int height = (int) Math.round(CIRCLE_HEIGHT_EM * CIRCLE_PX_PER_EM);
+			float stroke = (float) (CIRCLE_PX_PER_EM / 13);
+			java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(width, height,
+					java.awt.image.BufferedImage.TYPE_INT_ARGB);
+			java.awt.Graphics2D g = image.createGraphics();
+			g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+			g.setRenderingHint(java.awt.RenderingHints.KEY_STROKE_CONTROL, java.awt.RenderingHints.VALUE_STROKE_PURE);
+			g.setColor(new java.awt.Color(0x55, 0x55, 0x55));
+			g.setStroke(new java.awt.BasicStroke(stroke));
+			g.draw(new java.awt.geom.Ellipse2D.Double(stroke / 2, stroke / 2, width - stroke, height - stroke));
+			g.dispose();
+			try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+				ImageIO.write(image, "png", out);
+				return "data:image/png;base64," + Base64.getEncoder().encodeToString(out.toByteArray());
+			} catch (IOException e) {
+				throw new UncheckedIOException(e);
+			}
+		});
+	}
+
+	private static String circledChoice(String value, String... options) {
+		return java.util.Arrays.stream(options)
+				.map(label -> label.equals(value)
+						? "<span class=\"circled\" style=\"width: " + circleWidthEm(label.length()) + "em; padding-left: "
+								+ circlePaddingEm(label.length()) + "em\"><img alt=\"\" style=\"width: "
+								+ circleWidthEm(label.length()) + "em\" src=\"" + ellipseImage(label.length()) + "\">" + label + "</span>"
+						: label)
+				.collect(java.util.stream.Collectors.joining(", "));
+	}
+
+	private static String dispatchPeriod(Map<String, Object> row, String count, String unit) {
+		String start = underline(text(row.get("contract_start_dt")), 8) + "부터 ";
+		String end = text(row.get("contract_end_dt"));
+		if (end.isEmpty() && !"계약직".equals(row.get("contract_kind"))) {
+			return start + "(기간의 정함 없음)";
+		}
+		return start + underline(end, 8) + "까지 ("
+				+ underline(count, 3) + " " + circledChoice(unit, "일", "주", "월") + ")";
+	}
+
+	// 계약서에 저장한 파출 전용 값과 기존 파출 계약서에 쓰는 기본값으로 입력 자리를 채운다.
+	private static String fillDispatchTerms(String html, Map<String, Object> row) {
+		JsonObject terms = row.get("dispatch_terms") == null ? new JsonObject()
+				: JsonParser.parseString(String.valueOf(row.get("dispatch_terms"))).getAsJsonObject();
+		Map<String, String> defaults = Map.of(
+				"phone", row.get("phone") == null ? "" : String.valueOf(row.get("phone")),
+				"work_cycle", "매주", "wage_unit", "일", "bonus", "없음", "allowance", "없음",
+				"pay_cycle", "매월", "pay_method", "을의 예금통장에 지급");
+		String am = term(terms, defaults, "break_am_minutes");
+		String pm = term(terms, defaults, "break_pm_minutes");
+		String wageUnit = row.get("base_pay") == null && !terms.has("wage_unit")
+				? "" : term(terms, defaults, "wage_unit");
+		html = html.replace("{{wage_hour}}", "시");
+		html = html.replace("{{daily_work}}", "(또는 " + circledChoice(
+				"매일 단위".equals(term(terms, defaults, "work_cycle")) ? "매일단위" : "", "매일단위") + ")");
+		// 오전·오후를 따로 입력한 계약서(separate_breaks = Y)는 값이 같아도 나눠서 표시
+		html = html.replace("{{break_minutes}}", am.equals(pm) && !"Y".equals(term(terms, defaults, "separate_breaks"))
+				? "오전, 오후 각각 " + underline(am, 3) + "분"
+				: "오전 " + underline(am, 3) + "분, 오후 " + underline(pm, 3) + "분");
+		html = html.replace("{{contract_period}}", dispatchPeriod(row,
+				term(terms, defaults, "duration_count"), term(terms, defaults, "duration_unit")));
+		for (String key : List.of("phone", "work_cycle", "weekly_holiday", "break_am_minutes",
+				"break_pm_minutes", "wage_unit", "bonus", "allowance", "allowance_name1", "allowance_pay1",
+				"allowance_name2", "allowance_pay2", "pay_cycle", "pay_day", "pay_method")) {
+			String value = term(terms, defaults, key);
+			String field = switch (key) {
+				case "wage_unit" -> "( " + circledChoice(wageUnit, "일", "월") + " )";
+				case "bonus", "allowance" -> markedChoice("없음", "없음".equals(value)) + "    "
+						+ markedChoice("있음", "있음".equals(value));
+				case "pay_method" -> markedChoice("“을”의 예금통장에 지급 ", defaults.get(key).equals(value))
+						+ ", " + markedChoice("“을”에게 직접지급", "을에게 직접 지급".equals(value));
+				case "pay_cycle" -> circledChoice(value, "매월") + "("
+						+ circledChoice(value, "매주") + " 또는 " + circledChoice(value, "매일") + ")";
+				case "pay_day" -> value.matches("[0-9]*일?")
+						? underline(value.replace("일", ""), 3) + "일" : underline(value, 4);
+				case "work_cycle" -> value;
+				case "allowance_pay1", "allowance_pay2" -> underline(value.isEmpty() ? "" : money(value), 6);
+				case "allowance_name1", "allowance_name2" -> slot(value, 5);
+				case "phone" -> value;
+				default -> underline(value, 3);
+			};
+			html = html.replace("{{" + key + "}}", field);
+		}
 		return html;
+	}
+
+	private static String term(JsonObject terms, Map<String, String> defaults, String key) {
+		return text(terms.has(key) ? terms.get(key).getAsString() : defaults.getOrDefault(key, ""));
 	}
 
 	// 내용 아래 끝 목표 위치 (A4 297mm 중 아래 여백 7mm를 뺀 위치에서 약간 여유, 페이지 높이 대비 비율)
@@ -109,6 +358,9 @@ public final class ContractHtmlBuilder {
 	// 조항 길이가 양식 탭에서 바뀔 수 있어 매번 그려 보고 맞춤: 넘치면 줄 간격 → 글자 크기 순으로 줄이고,
 	// 남으면 줄 간격을 늘려 아래 빈 공간을 채움 (줄 수는 그대로라 내용 높이가 줄 간격에 비례해 늘어남)
 	public static byte[] toPdf(String html) {
+		if (html.contains("<main class=\"dispatch\">")) {
+			return render(html, 13, 1.65);
+		}
 		double font = 10.5;
 		double lineHeight = 1.5;
 		byte[] pdf = render(html, font, lineHeight);
@@ -157,6 +409,7 @@ public final class ContractHtmlBuilder {
 				+ " .ct th, .ct td { padding: 2px 5px; }"
 				+ " .ct .ttl { font-size: 20px; padding: 4px; } .ct .sign { padding: 9px 6px; }"
 				+ " .sub { margin: 2px 0 2px 18px; } .sub th, .sub td { font-size: " + (font - 1) + "px; padding: 0 4px; } .sub td { min-width: 0; }"
+				+ " .dispatch { width: auto; padding: 23px 15px 0; }"
 				+ "</style></head>");
 		try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
 			PdfRendererBuilder builder = new PdfRendererBuilder();
@@ -379,12 +632,16 @@ public final class ContractHtmlBuilder {
 	// 양식 파일은 처음 한 번만 읽어 둔다
 	private static String loadTemplate() {
 		if (template == null) {
-			try (InputStream in = new ClassPathResource(TEMPLATE_PATH).getInputStream()) {
-				template = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-			} catch (IOException e) {
-				throw new UncheckedIOException("근로계약서 양식 파일을 읽지 못했습니다: " + TEMPLATE_PATH, e);
-			}
+			template = readTemplate(TEMPLATE_PATH);
 		}
 		return template;
+	}
+
+	private static String readTemplate(String path) {
+		try (InputStream in = new ClassPathResource(path).getInputStream()) {
+			return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+		} catch (IOException e) {
+			throw new UncheckedIOException("근로계약서 양식 파일을 읽지 못했습니다: " + path, e);
+		}
 	}
 }

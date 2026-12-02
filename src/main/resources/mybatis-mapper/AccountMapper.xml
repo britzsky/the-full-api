@@ -2280,7 +2280,105 @@
 	        #{reason},
 	    </trim>
 	</insert>
-	
+
+	<!-- 출근부 저장: 상용 출근 기록 여러 건을 한 번에 저장/수정 (note·salary가 있는 행만 넘어오며, 갱신 규칙은 AccountMemberRecordSave와 같음) -->
+	<insert id="AccountMemberRecordBulkSave" parameterType="map">
+		INSERT INTO tb_account_record
+		(account_id, member_id, record_date, type, record_year, record_month, start_time, end_time, note, salary)
+		VALUES
+		<foreach collection="rows" item="r" separator=",">
+		(#{r.account_id}, #{r.member_id}, #{r.record_date}, #{r.type}, #{r.record_year}, #{r.record_month}, #{r.start_time}, #{r.end_time}, #{r.note}, #{r.salary})
+		</foreach>
+		ON DUPLICATE KEY UPDATE
+		account_id = VALUES(account_id),
+		type = IFNULL(VALUES(type), type),
+		start_time = IFNULL(VALUES(start_time), start_time),
+		end_time = IFNULL(VALUES(end_time), end_time),
+		note = VALUES(note),
+		salary = VALUES(salary)
+	</insert>
+
+	<!-- 출근부 저장: 채용예정 출근 기록 여러 건을 한 번에 저장/수정 (AccountMemberRecRecordSave와 같은 갱신 규칙) -->
+	<insert id="AccountMemberRecRecordBulkSave" parameterType="map">
+		INSERT INTO tb_account_rec_record
+		(account_id, member_id, record_date, type, record_year, record_month, start_time, end_time, note, salary)
+		VALUES
+		<foreach collection="rows" item="r" separator=",">
+		(#{r.account_id}, #{r.member_id}, #{r.record_date}, #{r.type}, #{r.record_year}, #{r.record_month}, #{r.start_time}, #{r.end_time}, #{r.note}, #{r.salary})
+		</foreach>
+		ON DUPLICATE KEY UPDATE
+		type = VALUES(type),
+		start_time = VALUES(start_time),
+		end_time = VALUES(end_time),
+		note = VALUES(note),
+		salary = VALUES(salary)
+	</insert>
+
+	<!-- 출근부 저장: 파출 출근 기록 여러 건을 한 번에 저장/수정 (AccountDispatchRecordSave와 같은 갱신 규칙, 지급여부 없으면 N) -->
+	<insert id="AccountDispatchRecordBulkSave" parameterType="map">
+		INSERT INTO tb_account_record_dispatch
+		(account_id, member_id, record_date, type, record_year, record_month, start_time, end_time, note, salary, pay_yn)
+		VALUES
+		<foreach collection="rows" item="r" separator=",">
+		(#{r.account_id}, #{r.member_id}, #{r.record_date}, #{r.type}, #{r.record_year}, #{r.record_month}, #{r.start_time}, #{r.end_time}, #{r.note}, #{r.salary}, IFNULL(#{r.pay_yn}, 'N'))
+		</foreach>
+		ON DUPLICATE KEY UPDATE
+		type = VALUES(type),
+		start_time = VALUES(start_time),
+		end_time = VALUES(end_time),
+		note = VALUES(note),
+		salary = VALUES(salary),
+		pay_yn = VALUES(pay_yn)
+	</insert>
+
+	<!-- 출근부 저장: 저장한 셀들의 변경이력을 한 번에 기록 -->
+	<insert id="AccountRecordHistoryBulkSave" parameterType="map">
+		INSERT INTO tb_account_record_history
+		(account_id, member_id, record_year, record_month, record_date, gubun, type, start_time, end_time, salary, note, pay_yn, user_id, reg_dt)
+		VALUES
+		<foreach collection="rows" item="r" separator=",">
+		(#{r.account_id}, #{r.member_id}, #{r.record_year}, #{r.record_month}, #{r.record_date}, #{r.gubun}, #{r.type}, #{r.start_time}, #{r.end_time}, #{r.salary}, #{r.note}, #{r.pay_yn}, #{r.user_id}, CONVERT_TZ(NOW(), '+00:00', '+09:00'))
+		</foreach>
+	</insert>
+
+	<!-- 출근부 저장: 저장하는 셀의 직원+일자에 해당하는 기존 연차대장 행을 한 번에 삭제 -->
+	<delete id="AccountAnnualLeaveLedgerBulkDelete" parameterType="map">
+		DELETE FROM tb_account_annual_leave_ledger
+		WHERE (member_id, ledger_dt) IN
+		<foreach collection="rows" item="r" open="(" separator="," close=")">
+			(#{r.member_id}, #{r.ledger_dt})
+		</foreach>
+	</delete>
+
+	<!-- 출근부 저장: 저장하는 셀의 직원+일자에 해당하는 기존 초과대장 행을 한 번에 삭제 -->
+	<delete id="AccountOverTimeLedgerBulkDelete" parameterType="map">
+		DELETE FROM tb_account_overtime_ledger
+		WHERE (member_id, over_dt) IN
+		<foreach collection="rows" item="r" open="(" separator="," close=")">
+			(#{r.member_id}, #{r.over_dt})
+		</foreach>
+	</delete>
+
+	<!-- 출근부 저장: 연차/반차/휴가 등 연차대장 행을 한 번에 등록 -->
+	<insert id="AccountAnnualLeaveLedgerBulkSave" parameterType="map">
+		INSERT INTO tb_account_annual_leave_ledger
+		(member_id, ledger_dt, type, days, reason)
+		VALUES
+		<foreach collection="rows" item="r" separator=",">
+		(#{r.member_id}, #{r.ledger_dt}, #{r.type}, #{r.days}, #{r.reason})
+		</foreach>
+	</insert>
+
+	<!-- 출근부 저장: 초과근무/보상시간 사용 등 초과대장 행을 한 번에 등록 -->
+	<insert id="AccountOverTimeLedgerBulkSave" parameterType="map">
+		INSERT INTO tb_account_overtime_ledger
+		(member_id, over_dt, type, times, reason)
+		VALUES
+		<foreach collection="rows" item="r" separator=",">
+		(#{r.member_id}, #{r.over_dt}, #{r.type}, #{r.times}, #{r.reason})
+		</foreach>
+	</insert>
+
 	<select id="AccountMappingList" parameterType="string" resultType="hashmap">
 		SELECT am.type, am.name, am.biz_no 
 		FROM tb_account_mapping am
@@ -3088,6 +3186,85 @@
 			AND apt.account_id = #{account_id}
 		</if>
 		ORDER BY apt.saleDate ASC, apt.sale_id ASC
+	</select>
+
+	<!-- 집계표 비교 모달: 화면별로 집계표 반영 프로시저와 같은 기준의 일자별 금액을 조회 (key=비교 대상 type, day=일자, amount=합계) -->
+	<select id="TallyCompareSourceList" parameterType="map" resultType="hashmap">
+		<choose>
+			<when test='screen == "headoffice"'>
+				<!-- 본사 법인카드: sp_sync_corp_card_to_tally_sheet_one_day_v2와 같은 detail 기준 (식재료 1003, 소모품 1002, 예산미발행은 참고용 HO_ITEM3) -->
+				SELECT CASE d.itemType WHEN 1 THEN '1003' WHEN 2 THEN '1002' WHEN 3 THEN 'HO_ITEM3' END AS `key`,
+					DAY(m.payment_dt) AS day,
+					SUM(d.amount) AS amount
+				FROM tb_headoffice_corporate_card_payment_list m
+				JOIN tb_headoffice_corporate_card_payment_detail_list d
+					ON d.sale_id = m.sale_id
+				WHERE m.account_id = #{account_id}
+				AND d.itemType IN (1, 2, 3)
+				<![CDATA[
+				AND m.payment_dt >= STR_TO_DATE(CONCAT(#{year}, '-', LPAD(#{month}, 2, '0'), '-01'), '%Y-%m-%d')
+				AND m.payment_dt < DATE_ADD(STR_TO_DATE(CONCAT(#{year}, '-', LPAD(#{month}, 2, '0'), '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+				]]>
+				GROUP BY `key`, day
+				UNION ALL
+				<!-- 본사 법인카드 화면 master 합계 (참고용 HO_MASTER) -->
+				SELECT 'HO_MASTER' AS `key`,
+					DAY(m.payment_dt) AS day,
+					SUM(m.total) AS amount
+				FROM tb_headoffice_corporate_card_payment_list m
+				WHERE m.account_id = #{account_id}
+				<![CDATA[
+				AND m.payment_dt >= STR_TO_DATE(CONCAT(#{year}, '-', LPAD(#{month}, 2, '0'), '-01'), '%Y-%m-%d')
+				AND m.payment_dt < DATE_ADD(STR_TO_DATE(CONCAT(#{year}, '-', LPAD(#{month}, 2, '0'), '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+				]]>
+				GROUP BY day
+			</when>
+			<when test='screen == "accountcard"'>
+				<!-- 현장 법인카드: sp_sync_corp_card_to_tally_sheet_one_day와 같은 master total 기준 (1000) -->
+				SELECT '1000' AS `key`,
+					DAY(payment_dt) AS day,
+					SUM(total) AS amount
+				FROM tb_account_corporate_card_payment_list
+				WHERE account_id = #{account_id}
+				<![CDATA[
+				AND payment_dt >= STR_TO_DATE(CONCAT(#{year}, '-', LPAD(#{month}, 2, '0'), '-01'), '%Y-%m-%d')
+				AND payment_dt < DATE_ADD(STR_TO_DATE(CONCAT(#{year}, '-', LPAD(#{month}, 2, '0'), '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+				]]>
+				GROUP BY day
+			</when>
+			<when test='screen == "person"'>
+				<!-- 개인구매: sp_sync_tally_sheet_one_day와 같은 master total 기준 (1008) -->
+				SELECT '1008' AS `key`,
+					DAY(saleDate) AS day,
+					SUM(total) AS amount
+				FROM tb_account_purchase_tally
+				WHERE account_id = #{account_id}
+				AND type = 1008
+				<![CDATA[
+				AND saleDate >= STR_TO_DATE(CONCAT(#{year}, '-', LPAD(#{month}, 2, '0'), '-01'), '%Y-%m-%d')
+				AND saleDate < DATE_ADD(STR_TO_DATE(CONCAT(#{year}, '-', LPAD(#{month}, 2, '0'), '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+				]]>
+				GROUP BY day
+			</when>
+			<when test='screen == "purchase"'>
+				<!-- 거래처 자료 입력: 회계 화면이 보는 원가 master total 기준, 업체 type별 (법인카드·개인구매 type 제외) -->
+				SELECT CAST(type AS CHAR) AS `key`,
+					DAY(saleDate) AS day,
+					SUM(total) AS amount
+				FROM tb_account_purchase_tally_cost
+				WHERE account_id = #{account_id}
+				AND type NOT IN (1000, 1002, 1003, 1008)
+				<![CDATA[
+				AND saleDate >= STR_TO_DATE(CONCAT(#{year}, '-', LPAD(#{month}, 2, '0'), '-01'), '%Y-%m-%d')
+				AND saleDate < DATE_ADD(STR_TO_DATE(CONCAT(#{year}, '-', LPAD(#{month}, 2, '0'), '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+				]]>
+				GROUP BY type, day
+			</when>
+			<otherwise>
+				<!-- 알 수 없는 화면 값이면 빈 결과 -->
+				SELECT NULL AS `key`, NULL AS day, NULL AS amount FROM DUAL WHERE 1 = 0
+			</otherwise>
+		</choose>
 	</select>
 
 	<select id="AccountPersonPurchaseDetailList" parameterType="map" resultType="hashmap">

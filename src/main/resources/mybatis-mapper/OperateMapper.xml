@@ -119,6 +119,10 @@
 			LEFT OUTER JOIN tb_account_purchase_tally_cost C
 			ON C.sale_id = P.sale_id
 			WHERE P.type IN (1, 2, 3, 4, 1042)
+			<!-- 단일 거래처 조회(TallySheetList)면 해당 거래처 매입만 계산: (account_id, saleDate) 인덱스 사용. 전체 업장 엑셀(TallySheetAllList)은 account_id가 없어 전체 계산 -->
+			<if test="account_id != null and account_id != ''">
+			AND P.account_id = #{account_id}
+			</if>
 			<![CDATA[
 			AND P.saleDate >= STR_TO_DATE(CONCAT(#{year}, '-', #{month}, '-01'), '%Y-%m-%d')
 			AND P.saleDate < DATE_ADD(STR_TO_DATE(CONCAT(#{year}, '-', #{month}, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
@@ -128,7 +132,10 @@
 		ON d.account_id = t.account_id
 		AND d.type = t.type
 		WHERE t.count_year = #{year}
-		AND t.count_month = #{month})
+		AND t.count_month = #{month}
+		<if test="account_id != null and account_id != ''">
+		AND t.account_id = #{account_id}
+		</if>)
 	</sql>
 
 	<select id="TallySheetList" parameterType="map" resultType="hashmap">
@@ -1960,6 +1967,21 @@
 	        cor_type = #{cor_type}
 	</insert>
 	
+	<sql id="AccountRecTodayMemberJoin">
+		LEFT JOIN tb_account_members M ON T.use_yn = 'Y' AND M.member_id = T.member_id
+	</sql>
+
+	<!-- 진행중은 채용표, 채용확정은 직원관리에 등록된 실입사일을 우선 적용합니다. -->
+	<sql id="AccountRecTodayCondition">
+		AND (
+			(T.use_yn = 'D' AND T.act_join_dt BETWEEN #{join_start} AND #{join_end})
+			OR (T.use_yn = 'Y' AND (
+				(M.member_id IS NULL AND T.act_join_dt BETWEEN #{join_start} AND #{join_end})
+				OR (M.del_yn = 'N' AND M.act_join_dt BETWEEN #{join_start} AND #{join_end})
+			))
+		)
+	</sql>
+
 	<select id="AccountRecMemberList" parameterType="map" resultType="map">
 		SELECT T.member_id,
 		    T.account_id,
@@ -1977,7 +1999,12 @@
 		    T.account_number,
 		    T.phone,
 		    T.contract_type,
-		    DATE_FORMAT(T.act_join_dt, '%Y-%m-%d') AS act_join_dt,
+		    <choose>
+		        <when test="join_start != null">
+		            DATE_FORMAT(CASE WHEN M.member_id IS NOT NULL THEN M.act_join_dt ELSE T.act_join_dt END, '%Y-%m-%d') AS act_join_dt,
+		        </when>
+		        <otherwise>DATE_FORMAT(T.act_join_dt, '%Y-%m-%d') AS act_join_dt,</otherwise>
+		    </choose>
 		    T.employment_contract,
 		    T.id,
 		    T.bankbook,
@@ -1986,6 +2013,9 @@
 		FROM tb_account_rec_management T
 		JOIN tb_account T2
 		ON T.account_id = T2.account_id
+		<if test="join_start != null">
+			<include refid="AccountRecTodayMemberJoin" />
+		</if>
 		WHERE 1=1
 		<if test='use_yn !=null'>
 			AND T.use_yn = #{use_yn}
@@ -1993,9 +2023,27 @@
 		<if test='account_id !=null'>
 			AND T.account_id = #{account_id}
  		</if>
+		<if test="join_start != null">
+			<include refid="AccountRecTodayCondition" />
+		</if>
  		ORDER BY T.account_id, T.position_type
 	</select>
 	
+	<select id="AccountRecJoinTodayList" parameterType="map" resultType="map">
+		SELECT T.use_yn, T.member_id
+		FROM tb_account_rec_management T
+		JOIN tb_account A ON A.account_id = T.account_id
+		<include refid="AccountRecTodayMemberJoin" />
+		WHERE EXISTS (
+			SELECT 1 FROM tb_user U
+			WHERE U.user_id = #{user_id}
+				AND U.department IN (3, 6)
+				AND U.use_yn = 'Y' AND U.del_yn = 'N'
+		)
+		<include refid="AccountRecTodayCondition" />
+		ORDER BY T.use_yn, T.member_id
+	</select>
+
 	<insert id="AccountRecMembersSave" parameterType="map">
 	    INSERT INTO tb_account_rec_management (
 	        member_id,
@@ -4855,6 +4903,8 @@
 			<!-- 주민등록번호: 작성 시 수기 입력값, 없으면 직원·파출 정보 값 -->
 			COALESCE(NULLIF(C.rrn, ''), M.rrn) AS rrn,
 			C.address,
+			CAST(C.dispatch_terms AS CHAR) AS dispatch_terms,
+			CASE WHEN C.member_type = '파출' THEN M.phone END AS phone,
 			DATE_FORMAT(C.contract_dt, '%Y-%m-%d') AS contract_dt,
 			DATE_FORMAT(C.contract_start_dt, '%Y-%m-%d') AS contract_start_dt,
 			DATE_FORMAT(C.contract_end_dt, '%Y-%m-%d') AS contract_end_dt,
@@ -4885,7 +4935,7 @@
 	<insert id="ContractInsert" parameterType="map" useGeneratedKeys="true" keyProperty="contract_id" keyColumn="contract_id">
 		INSERT INTO tb_account_contract
 		(
-			account_id, member_id, member_type, cor_type, contract_kind, name, rrn, address, contract_dt,
+			account_id, member_id, member_type, cor_type, contract_kind, name, rrn, address, dispatch_terms, contract_dt,
 			contract_start_dt, contract_end_dt,
 			day_work_hours, month_work_hours, week_work_days, start_time, end_time, break_hours,
 			break_start1, break_end1, break_start2, break_end2,
@@ -4899,7 +4949,7 @@
 			#{account_id}, #{member_id}, #{member_type},
 			<!-- 사용자(甲) 구분: 저장 시점의 직원관리 구분 (파출은 구분이 없어 1 = 법인) -->
 			COALESCE((SELECT MAX(AM.cor_type) FROM tb_account_members AM WHERE AM.member_id = #{member_id} AND AM.account_id = #{account_id} AND #{member_type} = '직원'), 1),
-			#{contract_kind}, #{name}, #{rrn}, #{address}, #{contract_dt},
+			#{contract_kind}, #{name}, #{rrn}, #{address}, #{dispatch_terms,jdbcType=VARCHAR}, #{contract_dt},
 			#{contract_start_dt}, #{contract_end_dt},
 			#{day_work_hours}, #{month_work_hours}, #{week_work_days}, #{start_time}, #{end_time}, #{break_hours},
 			#{break_start1}, #{break_end1}, #{break_start2}, #{break_end2},
@@ -4925,6 +4975,9 @@
 			name = #{name},
 			rrn = #{rrn},
 			address = #{address},
+			dispatch_terms = CASE WHEN #{member_type} = '파출'
+				THEN COALESCE(#{dispatch_terms,jdbcType=VARCHAR}, dispatch_terms)
+				ELSE NULL END,
 			contract_dt = #{contract_dt},
 			contract_start_dt = #{contract_start_dt},
 			contract_end_dt = #{contract_end_dt},
@@ -5054,10 +5107,13 @@
 		SELECT
 			C.contract_id,
 			C.member_id,
+			C.member_type,
 			C.contract_kind,
 			C.name,
 			COALESCE(NULLIF(C.rrn, ''), M.rrn) AS rrn,
 			C.address,
+			CAST(C.dispatch_terms AS CHAR) AS dispatch_terms,
+			CASE WHEN C.member_type = '파출' THEN M.phone END AS phone,
 			DATE_FORMAT(C.contract_dt, '%Y-%m-%d') AS contract_dt,
 			DATE_FORMAT(C.contract_start_dt, '%Y-%m-%d') AS contract_start_dt,
 			DATE_FORMAT(C.contract_end_dt, '%Y-%m-%d') AS contract_end_dt,
@@ -5073,6 +5129,7 @@
 			<!-- 사용자(甲) 구분: 계약서에서 고른 값, 없으면 직원관리 구분 (파출은 NULL → 법인) -->
 			COALESCE(C.cor_type, M.cor_type) AS cor_type,
 			C.account_id,
+			A.account_name,
 			C.pdf_file_path,
 			<!-- 최종 수정일시: 서명 저장 시 그 사이 ERP 수정이 없었는지 확인하는 기준값 -->
 			DATE_FORMAT(C.mod_dt, '%Y-%m-%d %H:%i:%s') AS mod_dt,
@@ -5081,6 +5138,8 @@
 		JOIN <include refid="ContractPersonTable"/> M
 			ON M.member_id = C.member_id
 			AND M.account_id = C.account_id
+		LEFT JOIN tb_account A
+			ON A.account_id = C.account_id
 		WHERE C.contract_id = #{contract_id}
 			AND C.del_yn = 'N'
 			<choose>
@@ -5284,7 +5343,7 @@
 			</foreach>
 	</select>
 
-	<!-- 근로계약서 조항 양식 조회 (구분별 1행: 1 법인, 2 개인) -->
+	<!-- 근로계약서 조항 양식 조회 (구분별 1행: 1 법인, 2 개인, 3 법인 파출) -->
 	<select id="ContractTemplate" resultType="map">
 		SELECT
 			template_id,
@@ -5315,8 +5374,12 @@
 			AND C.member_type = '직원'
 		WHERE C.del_yn = 'N'
 			AND C.status != '서명완료'
-			<!-- 이 양식을 쓰는 계약서만 (계약서 구분, 없으면 직원관리 구분, 파출은 1 = 법인) -->
-			AND IF(COALESCE(C.cor_type, M.cor_type) = 2, 2, 1) = #{cor_type}
+			<!-- 파출은 법인 직원과 별도 양식으로 집계 -->
+			AND CASE
+				WHEN C.member_type = '파출' THEN 3
+				WHEN COALESCE(C.cor_type, M.cor_type) = 2 THEN 2
+				ELSE 1
+			END = #{cor_type}
 	</select>
 
 	<!-- 근로계약서: 서명 완료 계약서의 서명본 PDF 경로 조회 (ERP PDF 다운로드용) -->
