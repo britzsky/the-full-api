@@ -1814,6 +1814,22 @@
 			     WHEN UPPER(CAST(ep.doc_type AS CHAR)) IN ('FP', 'FR') THEN IFNULL(draft_account.account_name, '')
 			     ELSE ''
 			   END AS account_name,
+			   <!-- 온라인 구매요청서(FP)는 품목이 있고 모든 품목의 구매여부가 Y이면 구매 완료 -->
+			   CASE
+			     WHEN IFNULL(UPPER(TRIM(CAST(ep.doc_type AS CHAR))), '') != 'FP' THEN NULL
+			     WHEN EXISTS (
+			       SELECT 1
+			       FROM tb_headoffice_purchase_request pr
+			       WHERE pr.payment_id = ep.payment_id
+			     )
+			     AND NOT EXISTS (
+			       SELECT 1
+			       FROM tb_headoffice_purchase_request pr
+			       WHERE pr.payment_id = ep.payment_id
+			         AND IFNULL(UPPER(TRIM(pr.buy_yn)), 'N') != 'Y'
+			     ) THEN 'Y'
+			     ELSE 'N'
+			   END AS buy_yn,
 			   ep.status,
 			   ep.retention_dt,
 			   ep.access_level,

@@ -2509,10 +2509,11 @@
 			   IFNULL(asb.supplies_used, 0)       AS supplies_used,
 			   IFNULL(asb.supplies_remaining, 0)  AS supplies_remaining,
 			   IFNULL(asb.supplies_cumulative, 0) AS supplies_cumulative,
-			   IFNULL(asb.event_budget, 0)        AS event_budget,
-			   IFNULL(asb.event_used, 0)          AS event_used,
-			   IFNULL(asb.event_remaining, 0)     AS event_remaining,
-			   IFNULL(asb.event_cumulative, 0)    AS event_cumulative,
+			   -- 2026-12-03 이벤트비용 주석처리: 이벤트는 별도 예산 없이 식자재 비용에서 처리
+			   -- IFNULL(asb.event_budget, 0)        AS event_budget,
+			   -- IFNULL(asb.event_used, 0)          AS event_used,
+			   -- IFNULL(asb.event_remaining, 0)     AS event_remaining,
+			   -- IFNULL(asb.event_cumulative, 0)    AS event_cumulative,
 			   -- 전월 예산부여금액 서브쿼리
 			   (SELECT IFNULL(abm_prev.budget_grant, 0)
 			    FROM tb_account_budget_management abm_prev

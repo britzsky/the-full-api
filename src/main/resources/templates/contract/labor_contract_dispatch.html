@@ -27,6 +27,13 @@
   .party div { padding-left: 30px; }
   .party .addr { white-space: nowrap; }
   .party-label { display: inline-block; width: 6.2em; white-space: nowrap; }
+  /* 3글자 너비 안에서 글자를 양 끝까지 고르게 펼친 라벨 */
+  .spread { display: inline-block; width: 3.6em; white-space: nowrap; }
+  .spread span { display: inline-block; text-align: center; }
+  .spread .s2 { width: 1.8em; }
+  .spread .s3 { width: 1.2em; }
+  .spread .first { text-align: left; }
+  .spread .last { text-align: right; }
   .signline { border-collapse: collapse; table-layout: fixed; width: 100%; }
   .signline td { padding: 0; }
   .signline .sign-person { width: 160px; }
@@ -46,20 +53,20 @@
   <div class="date">계약일자 : {{contract_year}}년 {{contract_month}}월 {{contract_day}}일</div>
   <div class="party">
     (갑)
-    <div class="addr"><span class="party-label">주　　소</span>: {{corp_addr}}(탑동)</div>
-    <div><span class="party-label">회 사 명</span>: {{corp_name}}</div>
+    <div class="addr"><span class="party-label"><span class="spread"><span class="s2 first">주</span><span class="s2 last">소</span></span></span>: {{corp_addr}}(탑동)</div>
+    <div><span class="party-label"><span class="spread"><span class="s3 first">회</span><span class="s3">사</span><span class="s3 last">명</span></span></span>: {{corp_name}}</div>
     <div><table class="signline"><tr>
-      <td class="sign-person"><span class="party-label">대 표 자</span>: 최 희 영</td>
+      <td class="sign-person"><span class="party-label"><span class="spread"><span class="s3 first">대</span><span class="s3">표</span><span class="s3 last">자</span></span></span>: 최 희 영</td>
       <td><span class="signbox">(인){{seal_img}}</span></td>
     </tr></table></div>
   </div>
   <div class="party">
     (을)
     <div><table class="signline"><tr>
-      <td class="sign-person"><span class="party-label">성　　명</span>: {{name}}</td>
+      <td class="sign-person"><span class="party-label"><span class="spread"><span class="s2 first">성</span><span class="s2 last">명</span></span></span>: {{name}}</td>
       <td><span class="signbox worker-sign">(인){{sign_img}}</span></td>
     </tr></table></div>
-    <div><span class="party-label">연 락 처</span>: {{phone}}</div>
+    <div><span class="party-label"><span class="spread"><span class="s3 first">연</span><span class="s3">락</span><span class="s3 last">처</span></span></span>: {{phone}}</div>
     <div><span class="party-label">주민등록번호</span>: {{rrn}}</div>
   </div>
   {{sign_info}}
