@@ -63,6 +63,7 @@ public interface HeadOfficeMapper {
 	String SelectMultiUserNames(@org.apache.ibatis.annotations.Param("userIds") String[] userIds); 	// 본사 -> 일정관리 -> user_ids 배열로 이름 목록 조회
 	List<Map<String, Object>> NoticeList(Map<String, Object> paramMap); 							// 본사 -> 공지사항 -> 목록 조회
 	Map<String, Object> NoticeDetail(Map<String, Object> paramMap); 								// 본사 -> 공지사항 -> 상세 조회
+	int NoticeViewLogSave(Map<String, Object> paramMap); 											// 본사 -> 공지사항 -> 상세 조회 시 사용자별 조회 기록 저장
 	int NoticeSave(Map<String, Object> paramMap); 													// 본사 -> 공지사항 -> 등록/수정 (upsert)
 	int NoticeDelete(Map<String, Object> paramMap); 												// 본사 -> 공지사항 -> 삭제
 	List<Map<String, Object>> NoticeFileList(Map<String, Object> paramMap); 						// 본사 -> 공지사항 -> 첨부파일 목록 조회

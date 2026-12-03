@@ -113,6 +113,8 @@ public interface OperateMapper {
 	int TallySheetPointSave(Map<String, Object> paramMap);										// 집계표 -> 셀 포인트 저장
 	List<Map<String, Object>> TallySheetUseList(Map<String, Object> paramMap);					// 집계표 -> type 입력가능여부 조회
 	int TallySheetUseSave(Map<String, Object> paramMap);										// 집계표 -> type 입력가능여부 저장
+	List<Map<String, Object>> TallySheetOtherHideList(Map<String, Object> paramMap);			// 집계표 -> 0원 기타 항목 숨김 여부 조회
+	int TallySheetOtherHideSave(Map<String, Object> paramMap);									// 집계표 -> 0원 기타 항목 숨김 여부 저장
 	List<Map<String, Object>> SidoList(Map<String, Object> paramMap);							// 긴급인력관리 -> 근무가능지역 관리 -> 시도 조회
 	List<Map<String, Object>> SigunguList(Map<String, Object> paramMap);						// 긴급인력관리 -> 근무가능지역 관리 -> 시군구 조회
 	List<Map<String, Object>> EupmyeondongList(Map<String, Object> paramMap);					// 긴급인력관리 -> 근무가능지역 관리 -> 읍면동 조회

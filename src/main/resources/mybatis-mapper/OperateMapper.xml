@@ -3980,7 +3980,33 @@
 	    	reg_dt=DATE_FORMAT(CONVERT_TZ(NOW(), '+00:00', '+09:00'), '%Y-%m-%d %H:%i:%s'),
 	    	user_id=#{user_id}
     </insert>
-    
+
+    <!-- 거래처·연월의 0원 기타 항목 숨김 여부 조회 (행이 없으면 전체 표시) -->
+    <select id="TallySheetOtherHideList" parameterType="map" resultType="hashmap">
+    	SELECT
+    			account_id,
+    			count_year,
+    			count_month,
+    			hide_yn
+    	FROM tb_account_tally_sheet_other_hide
+    	WHERE account_id = #{account_id}
+    	AND count_year = #{year}
+    	AND count_month = #{month}
+    </select>
+
+    <!-- 거래처·연월의 0원 기타 항목 숨김 여부 저장 (있으면 갱신) -->
+    <insert id="TallySheetOtherHideSave" parameterType="map">
+    	INSERT INTO tb_account_tally_sheet_other_hide
+    		(account_id, count_year, count_month, hide_yn, user_id, reg_dt, update_dt)
+    	VALUES
+    		(#{account_id}, #{year}, #{month}, #{hide_yn}, #{user_id},
+    		 CONVERT_TZ(NOW(), '+00:00', '+09:00'), CONVERT_TZ(NOW(), '+00:00', '+09:00'))
+    	ON DUPLICATE KEY UPDATE
+    		hide_yn=#{hide_yn},
+    		user_id=#{user_id},
+    		update_dt=CONVERT_TZ(NOW(), '+00:00', '+09:00')
+    </insert>
+
     <select id="SidoList" parameterType="map" resultType="map">
     	SELECT sido_code, sido_name 
 		FROM sido

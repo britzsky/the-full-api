@@ -506,9 +506,18 @@ public class HeadOfficeService {
 		return headOfficeMapper.NoticeList(paramMap);
 	}
 
-	// 본사 -> 공지사항 -> 상세 조회
+	// 본사 -> 공지사항 -> 상세 조회 (본사·현장 화면에서 글을 열 때마다 조회자 기록을 남긴 뒤 조회)
 	public Map<String, Object> NoticeDetail(Map<String, Object> paramMap) {
+		Object loginUserId = paramMap.get("login_user_id");
+		if (loginUserId != null && !String.valueOf(loginUserId).trim().isEmpty()) {
+			headOfficeMapper.NoticeViewLogSave(paramMap);
+		}
 		return headOfficeMapper.NoticeDetail(paramMap);
+	}
+
+	// 본사 -> 게시판 -> 유머 피드 카드가 화면에 보였을 때 조회 기록 저장
+	public int NoticeViewLog(Map<String, Object> paramMap) {
+		return headOfficeMapper.NoticeViewLogSave(paramMap);
 	}
 
 	// 본사 -> 공지사항 -> 등록/수정 (upsert)
