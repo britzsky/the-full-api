@@ -1366,6 +1366,24 @@ public class HeadOfficeController {
 	}
 
 	/*
+	 * part		: 본사
+	 * method 	: NoticeViewLog
+	 * comment 	: 본사 -> 게시판 -> 유머게시판 피드 카드가 화면에 보였을 때 조회 기록 저장 (상세 화면이 없는 피드용)
+	 */
+	@PostMapping("HeadOffice/NoticeViewLog")
+	public String NoticeViewLog(@RequestBody Map<String, Object> paramMap) {
+		JsonObject obj = new JsonObject();
+		if (asText(paramMap.get("idx")).isEmpty() || asText(paramMap.get("login_user_id")).isEmpty()) {
+			obj.addProperty("code", 400);
+			obj.addProperty("message", "필수값이 올바르지 않습니다.");
+			return obj.toString();
+		}
+		headOfficeService.NoticeViewLog(paramMap);
+		obj.addProperty("code", 200);
+		return obj.toString();
+	}
+
+	/*
 	 * part		: 인사
 	 * method 	: EducationList
 	 * comment 	: 인사 -> 교육 -> 목록 조회

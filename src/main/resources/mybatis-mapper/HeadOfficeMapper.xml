@@ -3151,6 +3151,13 @@
 		         WHEN 3 THEN '커뮤니티'
 		         WHEN 4 THEN '업무협조'
 		         WHEN 5 THEN '영업&amp;마케팅'
+		         <!-- 현장 공지(board_type=FIELD) 대분류 -->
+		         WHEN 101 THEN '운영'
+		         WHEN 102 THEN '위생·안전'
+		         WHEN 103 THEN '인사·근태'
+		         WHEN 104 THEN '회계·구매'
+		         WHEN 105 THEN '교육'
+		         WHEN 106 THEN '기타'
 		         ELSE ''
 		       END AS large_type_nm,
 		       CASE n.middle_type
@@ -3184,6 +3191,8 @@
 		       DATE_FORMAT(n.reg_dt, '%Y-%m-%d %H:%i:%s') AS reg_dt,
 		       (SELECT COUNT(*) FROM tb_headoffice_notice_file f WHERE f.notice_idx = n.idx) AS file_cnt,
 		       n.board_type,
+		       <!-- 조회수 (사용자별 조회 횟수 합계) -->
+		       (SELECT IFNULL(SUM(v.view_cnt), 0) FROM tb_headoffice_notice_view v WHERE v.notice_idx = n.idx) AS view_cnt,
 		       <!-- 창작·유머 게시판은 목록에서 본문과 대표 이미지를 바로 보여주므로 함께 조회 -->
 		       <if test="board_type != null and board_type != '' and board_type != 'NOTICE'">
 		       n.content,
@@ -3242,6 +3251,13 @@
 		         WHEN 3 THEN '커뮤니티'
 		         WHEN 4 THEN '업무협조'
 		         WHEN 5 THEN '영업&amp;마케팅'
+		         <!-- 현장 공지(board_type=FIELD) 대분류 -->
+		         WHEN 101 THEN '운영'
+		         WHEN 102 THEN '위생·안전'
+		         WHEN 103 THEN '인사·근태'
+		         WHEN 104 THEN '회계·구매'
+		         WHEN 105 THEN '교육'
+		         WHEN 106 THEN '기타'
 		         ELSE ''
 		       END AS large_type_nm,
 		       CASE n.middle_type
@@ -3274,6 +3290,8 @@
 		       END AS position_name,
 		       DATE_FORMAT(n.reg_dt, '%Y-%m-%d %H:%i:%s') AS reg_dt,
 		       n.board_type,
+		       <!-- 조회수 (사용자별 조회 횟수 합계) -->
+		       (SELECT IFNULL(SUM(v.view_cnt), 0) FROM tb_headoffice_notice_view v WHERE v.notice_idx = n.idx) AS view_cnt,
 		       (SELECT COUNT(*) FROM tb_headoffice_notice_comment c WHERE c.notice_idx = n.idx AND c.del_yn = 'N') AS comment_cnt,
 		       <!-- 반응 종류별 개수 (예: LIKE:3,LAUGH:1) -->
 		       rs.reaction_summary,
@@ -3295,6 +3313,15 @@
 		WHERE n.idx = #{idx}
 		  AND n.del_yn = 'N'
 	</select>
+
+	<!-- 본사 -> 공지사항 -> 상세 조회 시 조회 기록 저장 (사용자별 첫 조회는 행 추가, 이후는 횟수 1 증가·마지막 조회 일시 갱신) -->
+	<insert id="NoticeViewLogSave" parameterType="map">
+		INSERT INTO tb_headoffice_notice_view (notice_idx, user_id, view_cnt, first_dt, last_dt)
+		VALUES (#{idx}, #{login_user_id}, 1, DATE_ADD(NOW(), INTERVAL 9 HOUR), DATE_ADD(NOW(), INTERVAL 9 HOUR))
+		ON DUPLICATE KEY UPDATE
+		    view_cnt = view_cnt + 1,
+		    last_dt = DATE_ADD(NOW(), INTERVAL 9 HOUR)
+	</insert>
 
 	<!-- 본사 -> 공지사항 -> 등록/수정 (upsert) -->
 	<insert id="NoticeSave" parameterType="map" useGeneratedKeys="true" keyProperty="idx">

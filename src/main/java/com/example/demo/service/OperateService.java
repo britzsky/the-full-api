@@ -1191,6 +1191,16 @@ public class OperateService {
 		return iResult;
 	}
 
+	// 집계표 -> 거래처·연월의 0원 기타 항목 숨김 여부 조회
+	public List<Map<String, Object>> TallySheetOtherHideList(Map<String, Object> paramMap) {
+		return operateMapper.TallySheetOtherHideList(paramMap);
+	}
+
+	// 집계표 -> 거래처·연월의 0원 기타 항목 숨김 여부 저장
+	public int TallySheetOtherHideSave(Map<String, Object> paramMap) {
+		return operateMapper.TallySheetOtherHideSave(paramMap);
+	}
+
 	// 긴급인력관리 -> 근무가능지역 관리 -> 시도 조회
 	public List<Map<String, Object>> SidoList(Map<String, Object> paramMap) {
 		List<Map<String, Object>> resultList = new ArrayList<>();

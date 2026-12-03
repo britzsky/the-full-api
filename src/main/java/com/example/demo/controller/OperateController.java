@@ -2394,6 +2394,33 @@ public class OperateController {
 
     /*
      * part : 운영
+     * method : TallySheetOtherHideList
+     * comment : 집계표 -> 거래처·연월의 0원 기타 항목 숨김 여부 조회
+     */
+    @GetMapping("Operate/TallySheetOtherHideList")
+    public String TallySheetOtherHideList(@RequestParam Map<String, Object> paramMap) {
+        return new Gson().toJson(operateService.TallySheetOtherHideList(paramMap));
+    }
+
+    /*
+     * part : 운영
+     * method : TallySheetOtherHideSave
+     * comment : 집계표 -> 거래처·연월의 0원 기타 항목 숨김 여부 저장 (hide_yn Y/N)
+     */
+    @PostMapping("Operate/TallySheetOtherHideSave")
+    public String TallySheetOtherHideSave(@RequestBody Map<String, Object> paramMap) {
+        // ON DUPLICATE KEY UPDATE는 값이 같으면 0건을 돌려주므로 예외가 없으면 성공으로 봄
+        operateService.TallySheetOtherHideSave(paramMap);
+
+        JsonObject obj = new JsonObject();
+        obj.addProperty("code", 200);
+        obj.addProperty("message", "성공");
+
+        return obj.toString();
+    }
+
+    /*
+     * part : 운영
      * method : SidoList
      * comment : 긴급인력관리 -> 근무가능지역 관리 -> 시도 조회
      */
