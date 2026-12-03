@@ -3122,7 +3122,9 @@
 			   		WHEN department = 8
 			   			THEN '급식사업부'
 			   		WHEN department = 9
-			   			THEN '기획팀' 
+			   			THEN '기획팀'
+			   		WHEN department = 10
+			   			THEN '콘텐츠기획팀'
 			   		END AS dept_name
 	 	FROM tb_user
 		WHERE del_yn = 'N'
@@ -3751,6 +3753,7 @@
 		           WHEN 6 THEN '개발팀'
 		           WHEN 8 THEN '급식사업부'
 		           WHEN 9 THEN '기획팀'
+		           WHEN 10 THEN '콘텐츠기획팀'
 		           ELSE '기타'
 		       END AS dept_name
 		FROM tb_user u
@@ -3837,6 +3840,7 @@
 		        WHEN 6 THEN '개발팀'
 		        WHEN 8 THEN '급식사업부'
 		        WHEN 9 THEN '기획팀'
+		        WHEN 10 THEN '콘텐츠기획팀'
 		        ELSE '기타'
 		    END                                            AS dept_name,
 		    e.doc_type,
