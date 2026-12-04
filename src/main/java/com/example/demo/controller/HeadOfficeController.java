@@ -1259,6 +1259,9 @@ public class HeadOfficeController {
 			return obj.toString();
 		}
 		paramMap.put("content", content);
+		// 답글이면 원댓글 번호, 일반 댓글이면 NULL
+		String parentIdx = asText(paramMap.get("parent_idx"));
+		paramMap.put("parent_idx", parentIdx.isEmpty() ? null : parentIdx);
 		int iResult = headOfficeService.NoticeCommentSave(paramMap);
 		obj.addProperty("code", iResult > 0 ? 200 : 400);
 		obj.addProperty("message", iResult > 0 ? "성공" : "실패");
@@ -1290,7 +1293,7 @@ public class HeadOfficeController {
 	/*
 	 * part		: 본사
 	 * method 	: NoticeCommentDelete
-	 * comment 	: 본사 -> 게시판 -> 게시글 댓글 삭제 (본인 댓글만)
+	 * comment 	: 본사 -> 게시판 -> 게시글 댓글 삭제 (본인 댓글만, 원댓글이면 답글 포함)
 	 */
 	@PostMapping("HeadOffice/NoticeCommentDelete")
 	public String NoticeCommentDelete(@RequestBody Map<String, Object> paramMap) {
@@ -1298,6 +1301,8 @@ public class HeadOfficeController {
 		JsonObject obj = new JsonObject();
 		obj.addProperty("code", iResult > 0 ? 200 : 400);
 		obj.addProperty("message", iResult > 0 ? "성공" : "실패");
+		// 화면의 댓글 수에서 뺄 개수 (원댓글 + 함께 삭제된 답글)
+		obj.addProperty("deleted_cnt", iResult);
 		return obj.toString();
 	}
 
@@ -1342,6 +1347,28 @@ public class HeadOfficeController {
 	// 게시글 반응 허용 종류 (프론트 BoardViews.js REACTIONS와 같은 값)
 	private static final java.util.Set<String> NOTICE_REACTION_TYPES = java.util.Set.of(
 			"LIKE", "LOVE", "LAUGH", "WOW", "TOUCHED", "EMPATHY", "CHEER", "SAD");
+
+	/*
+	 * part		: 본사
+	 * method 	: NoticeCommentLikeToggle
+	 * comment 	: 본사 -> 게시판 -> 댓글·답글 좋아요 누르기/취소
+	 *            - 응답 active : true = 좋아요 등록됨, false = 취소됨
+	 */
+	@PostMapping("HeadOffice/NoticeCommentLikeToggle")
+	public String NoticeCommentLikeToggle(@RequestBody Map<String, Object> paramMap) {
+		JsonObject obj = new JsonObject();
+		Boolean active = asText(paramMap.get("comment_idx")).isEmpty() || asText(paramMap.get("user_id")).isEmpty()
+				? null
+				: headOfficeService.NoticeCommentLikeToggle(paramMap);
+		if (active == null) {
+			obj.addProperty("code", 400);
+			obj.addProperty("message", "댓글이 없거나 필수값이 올바르지 않습니다.");
+			return obj.toString();
+		}
+		obj.addProperty("code", 200);
+		obj.addProperty("active", active);
+		return obj.toString();
+	}
 
 	/*
 	 * part		: 본사

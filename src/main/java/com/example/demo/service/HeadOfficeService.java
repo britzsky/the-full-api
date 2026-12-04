@@ -573,14 +573,29 @@ public class HeadOfficeService {
 		return headOfficeMapper.NoticeCommentSave(paramMap);
 	}
 
-	// 본사 -> 게시판 -> 게시글 댓글 삭제 (본인 댓글만)
+	// 본사 -> 게시판 -> 게시글 댓글 삭제 (본인 댓글만, 원댓글이면 달린 답글도 함께 삭제)
+	// 반환값: 삭제된 댓글·답글 수 (0이면 본인 댓글이 아니거나 이미 삭제됨)
+	@Transactional(rollbackFor = Exception.class)
 	public int NoticeCommentDelete(Map<String, Object> paramMap) {
-		return headOfficeMapper.NoticeCommentDelete(paramMap);
+		int iResult = headOfficeMapper.NoticeCommentDelete(paramMap);
+		if (iResult > 0) {
+			iResult += headOfficeMapper.NoticeCommentReplyDelete(paramMap);
+		}
+		return iResult;
 	}
 
 	// 본사 -> 게시판 -> 게시글 댓글 수정 (본인 댓글만)
 	public int NoticeCommentUpdate(Map<String, Object> paramMap) {
 		return headOfficeMapper.NoticeCommentUpdate(paramMap);
+	}
+
+	// 본사 -> 게시판 -> 댓글 좋아요 토글: 이미 눌렀으면 취소, 아니면 등록·복구
+	// 반환값: true = 좋아요 상태, false = 취소 상태, null = 없거나 삭제된 댓글
+	public Boolean NoticeCommentLikeToggle(Map<String, Object> paramMap) {
+		if (headOfficeMapper.NoticeCommentLikeCancel(paramMap) > 0) {
+			return false;
+		}
+		return headOfficeMapper.NoticeCommentLikeSave(paramMap) > 0 ? true : null;
 	}
 
 	// 본사 -> 게시판 -> 반응 토글: 이미 누른 반응이면 취소(del_yn='Y'), 아니면 등록·복구(del_yn='N')

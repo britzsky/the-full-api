@@ -3468,10 +3468,11 @@
 		  <foreach collection="orders" item="o" open="(" separator="," close=")">#{o}</foreach>
 	</update>
 
-	<!-- 본사 -> 게시판 -> 게시글 댓글 목록 조회 (등록순) -->
+	<!-- 본사 -> 게시판 -> 게시글 댓글 목록 조회 (등록순, 답글은 parent_idx로 원댓글을 가리킴) -->
 	<select id="NoticeCommentList" parameterType="map" resultType="hashmap">
 		SELECT c.idx,
 		       c.notice_idx,
+		       c.parent_idx,
 		       c.content,
 		       c.user_id,
 		       u.user_name,
@@ -3485,7 +3486,13 @@
 		       END AS position_name,
 		       DATE_FORMAT(c.reg_dt, '%Y-%m-%d %H:%i:%s') AS reg_dt,
 		       <!-- 등록 후 내용을 고친 댓글이면 Y ("수정됨" 표시용) -->
-		       CASE WHEN c.update_dt > c.reg_dt THEN 'Y' ELSE 'N' END AS edited_yn
+		       CASE WHEN c.update_dt > c.reg_dt THEN 'Y' ELSE 'N' END AS edited_yn,
+		       <!-- 댓글 좋아요 수 -->
+		       (SELECT COUNT(*) FROM tb_headoffice_notice_comment_like l WHERE l.comment_idx = c.idx AND l.del_yn = 'N') AS like_cnt,
+		       <!-- 조회한 사용자가 좋아요를 누른 댓글이면 Y -->
+		       CASE WHEN EXISTS (SELECT 1 FROM tb_headoffice_notice_comment_like l
+		                         WHERE l.comment_idx = c.idx AND l.user_id = #{user_id} AND l.del_yn = 'N')
+		            THEN 'Y' ELSE 'N' END AS liked_yn
 		FROM tb_headoffice_notice_comment c
 		JOIN tb_user u ON u.user_id = c.user_id
 		WHERE c.notice_idx = #{notice_idx}
@@ -3493,12 +3500,20 @@
 		ORDER BY c.idx ASC
 	</select>
 
-	<!-- 본사 -> 게시판 -> 게시글 댓글 등록 -->
+	<!-- 본사 -> 게시판 -> 게시글 댓글·답글 등록 (답글은 같은 글의 삭제되지 않은 원댓글에만 등록) -->
 	<insert id="NoticeCommentSave" parameterType="map">
 		INSERT INTO tb_headoffice_notice_comment
-			(notice_idx, content, user_id, reg_dt, update_dt, del_yn)
-		VALUES
-			(#{notice_idx}, #{content}, #{user_id}, DATE_ADD(NOW(), INTERVAL 9 HOUR), DATE_ADD(NOW(), INTERVAL 9 HOUR), 'N')
+			(notice_idx, parent_idx, content, user_id, reg_dt, update_dt, del_yn)
+		SELECT #{notice_idx}, #{parent_idx}, #{content}, #{user_id}, DATE_ADD(NOW(), INTERVAL 9 HOUR), DATE_ADD(NOW(), INTERVAL 9 HOUR), 'N'
+		FROM DUAL
+		<if test="parent_idx != null">
+		WHERE EXISTS (SELECT 1
+		              FROM tb_headoffice_notice_comment p
+		              WHERE p.idx = #{parent_idx}
+		                AND p.notice_idx = #{notice_idx}
+		                AND p.parent_idx IS NULL
+		                AND p.del_yn = 'N')
+		</if>
 	</insert>
 
 	<!-- 본사 -> 게시판 -> 게시글 댓글 삭제 (본인 댓글만 소프트 삭제) -->
@@ -3511,6 +3526,15 @@
 		  AND del_yn = 'N'
 	</update>
 
+	<!-- 본사 -> 게시판 -> 삭제한 원댓글에 달린 답글 함께 소프트 삭제 -->
+	<update id="NoticeCommentReplyDelete" parameterType="map">
+		UPDATE tb_headoffice_notice_comment
+		SET del_yn    = 'Y',
+		    update_dt = DATE_ADD(NOW(), INTERVAL 9 HOUR)
+		WHERE parent_idx = #{idx}
+		  AND del_yn = 'N'
+	</update>
+
 	<!-- 본사 -> 게시판 -> 게시글 댓글 수정 (본인 댓글만) -->
 	<update id="NoticeCommentUpdate" parameterType="map">
 		UPDATE tb_headoffice_notice_comment
@@ -3520,6 +3544,29 @@
 		  AND user_id = #{user_id}
 		  AND del_yn = 'N'
 	</update>
+
+	<!-- 본사 -> 게시판 -> 댓글 좋아요 취소 (누른 상태인 좋아요만 del_yn='Y'로 바꾸고 1 반환) -->
+	<update id="NoticeCommentLikeCancel" parameterType="map">
+		UPDATE tb_headoffice_notice_comment_like
+		SET del_yn    = 'Y',
+		    update_dt = DATE_ADD(NOW(), INTERVAL 9 HOUR)
+		WHERE comment_idx = #{comment_idx}
+		  AND user_id = #{user_id}
+		  AND del_yn = 'N'
+	</update>
+
+	<!-- 본사 -> 게시판 -> 댓글 좋아요 등록 (삭제되지 않은 댓글에만, 취소했던 좋아요면 del_yn='N'으로 되살림) -->
+	<insert id="NoticeCommentLikeSave" parameterType="map">
+		INSERT INTO tb_headoffice_notice_comment_like
+			(comment_idx, user_id, reg_dt, update_dt, del_yn)
+		SELECT c.idx, #{user_id}, DATE_ADD(NOW(), INTERVAL 9 HOUR), DATE_ADD(NOW(), INTERVAL 9 HOUR), 'N'
+		FROM tb_headoffice_notice_comment c
+		WHERE c.idx = #{comment_idx}
+		  AND c.del_yn = 'N'
+		ON DUPLICATE KEY UPDATE
+			del_yn    = 'N',
+			update_dt = DATE_ADD(NOW(), INTERVAL 9 HOUR)
+	</insert>
 
 	<!-- 본사 -> 게시판 -> 반응 취소 (누른 상태인 반응만 del_yn='Y'로 바꾸고 1 반환) -->
 	<update id="NoticeReactionCancel" parameterType="map">

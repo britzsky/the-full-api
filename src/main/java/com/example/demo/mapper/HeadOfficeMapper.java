@@ -75,6 +75,9 @@ public interface HeadOfficeMapper {
 	List<Map<String, Object>> NoticeCommentList(Map<String, Object> paramMap); 						// 본사 -> 게시판 -> 댓글 목록 조회
 	int NoticeCommentSave(Map<String, Object> paramMap); 											// 본사 -> 게시판 -> 댓글 등록
 	int NoticeCommentDelete(Map<String, Object> paramMap); 											// 본사 -> 게시판 -> 댓글 삭제
+	int NoticeCommentReplyDelete(Map<String, Object> paramMap); 									// 본사 -> 게시판 -> 원댓글 삭제 시 답글 삭제
+	int NoticeCommentLikeCancel(Map<String, Object> paramMap); 										// 본사 -> 게시판 -> 댓글 좋아요 취소 (소프트 삭제)
+	int NoticeCommentLikeSave(Map<String, Object> paramMap); 										// 본사 -> 게시판 -> 댓글 좋아요 등록
 	int NoticeCommentUpdate(Map<String, Object> paramMap); 											// 본사 -> 게시판 -> 댓글 수정
 	int NoticeReactionCancel(Map<String, Object> paramMap); 										// 본사 -> 게시판 -> 반응 취소 (소프트 삭제)
 	int NoticeReactionSave(Map<String, Object> paramMap); 											// 본사 -> 게시판 -> 반응 등록
