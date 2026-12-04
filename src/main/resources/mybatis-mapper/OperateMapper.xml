@@ -1222,13 +1222,16 @@
 			   am.biz_image,
 			   am.del_yn,
 			   am.add_yn,
-			   am.add_name
+			   am.add_name,
+			   <!-- 업체 구분(0 식재료, 1 소모품, 2 복합): 화면에서 수정 후 저장 시 그대로 다시 저장됨 -->
+			   am.account_type
 		FROM tb_account_mapping am
 		LEFT OUTER JOIN tb_account_mapping_v2 amv
 		ON amv.type = am.type
 		LEFT OUTER JOIN tb_account a
 		ON a.account_id = amv.account_id
 		GROUP BY am.type,
+			   am.account_type,
 			   am.name,
 			   am.biz_no,
 			   am.ceo_name,
