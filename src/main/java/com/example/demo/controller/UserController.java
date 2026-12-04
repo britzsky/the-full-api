@@ -85,7 +85,7 @@ public class UserController {
 			obj.addProperty("position_name", "CEO");
 		} else if ("britzsky".equals(userId) || "hh2".equals(userId) || "mh2".equals(userId) || "bh4".equals(userId)
 				|| "yh2".equals(userId) || "hh1".equals(userId) || "hj9".equals(userId)
-				|| "iy1".equals(userId) || "sy8".equals(userId)) {
+				|| "iy1".equals(userId) || "sy8".equals(userId) || "mh3".equals(userId)) {
 			obj.addProperty("position_name", "Team Leader");
 //		} else if ("sy7".equals(userId)) {
 //			obj.addProperty("position_name", "Part Leader");
