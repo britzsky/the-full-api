@@ -415,6 +415,8 @@ public class OcrControllerV2 {
                     iResult += accountService.AccountCorporateCardPaymentDetailLSave(m);
                 }
             } else {
+                // 다시 올리기 전 결제일자 (결제일자가 바뀌면 이전 날짜 집계표를 다시 계산하기 위해 저장 전에 조회)
+                String orgPaymentDt = findOrgPaymentDt(targetSaleId);
                 applyMasterZeroDefaults(corporateCard);
                 iResult += accountService.HeadOfficeCorporateCardPaymentSave(corporateCard);
                 // headoffice 경로: detail이 없으면 사용자 입력값으로 1건 생성
@@ -462,6 +464,7 @@ public class OcrControllerV2 {
                 applyMasterZeroDefaults(corporateCard);
                 accountService.HeadOfficeCorporateCardPaymentSave(corporateCard);
                 detailList = savedDetailList;
+                resyncOrgPaymentDt(orgPaymentDt, corporateCard);
             }
 
             Map<String, Object> responseMap = new HashMap<>();
@@ -604,15 +607,51 @@ public class OcrControllerV2 {
             corporateCard.put("taxFree", 0);
             corporateCard.put("tax", userTotal);
 
+            // 다시 올리기 전 결제일자 (결제일자가 바뀌면 이전 날짜 집계표를 다시 계산하기 위해 저장 전에 조회)
+            String orgPaymentDt = findOrgPaymentDt(targetSaleId);
             applyMasterZeroDefaults(corporateCard);
             iResult += accountService.HeadOfficeCorporateCardPaymentSave(corporateCard);
             iResult += accountService.HeadOfficeCorporateCardPaymentDetailLSave(detailMap);
             // ✅ fallback 경로에서도 집계표(tb_account_tally_sheet) 동기화가 반드시 실행되어야 한다.
             // (누락 시 1002/1003 결제는 저장은 되지만 집계표에 반영되지 않는 문제가 발생함)
             iResult += accountService.TallySheetCorporateCardPaymentSaveV2(detailMap);
+            resyncOrgPaymentDt(orgPaymentDt, corporateCard);
         }
 
         return corporateCard;
+    }
+
+    // sale_id 기준으로 이미 저장된 본사 법인카드 결제일자를 조회 (신규 등록이면 null)
+    private String findOrgPaymentDt(String saleId) {
+        if (saleId == null || saleId.isBlank()) {
+            return null;
+        }
+        Map<String, Object> queryMap = new HashMap<>();
+        queryMap.put("sale_id", saleId);
+        String existingDt = accountService.HeadOfficeCorporateCardPaymentDtBySaleId(queryMap);
+        return (existingDt == null || existingDt.isBlank()) ? null : existingDt.trim();
+    }
+
+    // 영수증 재스캔으로 결제일자가 바뀐 경우 이전 결제일자의 집계표 1002/1003 칸과 손익·예산을 다시 계산
+    private void resyncOrgPaymentDt(String orgPaymentDt, Map<String, Object> corporateCard) {
+        if (orgPaymentDt == null) {
+            return;
+        }
+        String newPaymentDt = String.valueOf(corporateCard.get("payment_dt"));
+        if (orgPaymentDt.equals(newPaymentDt)) {
+            return;
+        }
+        try {
+            LocalDate orgDate = LocalDate.parse(orgPaymentDt);
+            Map<String, Object> orgPaymentMap = new HashMap<>(corporateCard);
+            orgPaymentMap.put("payment_dt", orgPaymentDt);
+            orgPaymentMap.put("year", orgDate.getYear());
+            orgPaymentMap.put("month", orgDate.getMonthValue());
+            accountService.TallySheetCorporateCardPaymentSaveV2(orgPaymentMap);
+        } catch (Exception e) {
+            // 저장은 이미 끝났으므로 재계산 실패가 fallback 재저장으로 이어지지 않게 로그만 남긴다
+            System.err.println("[Corporate/receipt-scan] 이전 결제일자 집계표 재계산 실패: " + orgPaymentDt + " / " + e.getMessage());
+        }
     }
 
     // ✅ fallback용 이미지 저장 로직 분리
