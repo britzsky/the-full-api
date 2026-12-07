@@ -346,6 +346,7 @@
 	        <if test="phone != null and phone != ''">phone,</if>
 	        <if test="account_type != null and account_type != ''">account_type,</if>
 	        <if test="meal_type != null and meal_type != ''">meal_type,</if>
+	        <if test="cor_type != null and cor_type != ''">cor_type,</if>
 	        <if test="del_yn != null and del_yn != ''">del_yn,</if>
 	        <if test="user_id != null and user_id != ''">user_id,</if>
 	        reg_dt
@@ -360,6 +361,7 @@
 	        <if test="phone != null and phone != ''">#{phone},</if>
 	        <if test="account_type != null and account_type != ''">#{account_type},</if>
 	        <if test="meal_type != null and meal_type != ''">#{meal_type},</if>
+	        <if test="cor_type != null and cor_type != ''">#{cor_type},</if>
 	        <if test="del_yn != null and del_yn != ''">#{del_yn},</if>
 	        <if test="user_id != null and user_id != ''">#{user_id},</if>
 	        DATE_FORMAT(CONVERT_TZ(NOW(), '+00:00', '+09:00'), '%Y-%m-%d %H:%i:%s')
@@ -374,6 +376,7 @@
 	        <if test="phone != null and phone != ''">, phone = #{phone}</if>
 	        <if test="account_type != null and account_type != ''">, account_type = #{account_type}</if>
 	        <if test="meal_type != null and meal_type != ''">, meal_type = #{meal_type}</if>
+	        <if test="cor_type != null and cor_type != ''">, cor_type = #{cor_type}</if>
 	        <if test="del_yn != null and del_yn != ''">, del_yn = #{del_yn}</if>
 	        <if test='del_yn == "Y"'>, del_dt = DATE_FORMAT(CONVERT_TZ(NOW(), '+00:00', '+09:00'), '%Y-%m-%d')</if>
 	        <if test="user_id != null and user_id != ''">, user_id = #{user_id}</if>
@@ -1017,6 +1020,7 @@
         		DATE_FORMAT(T2.contract_end, '%Y-%m-%d') as contract_end,
         		T.account_type,
         		T.meal_type,
+        		T.cor_type,
         		T2.industry_note
 		FROM tb_account T
 		LEFT OUTER JOIN tb_account_info T2
