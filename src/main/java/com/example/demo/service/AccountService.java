@@ -1548,6 +1548,36 @@ public class AccountService {
 		return iResult;
 	}
 
+	// 회계 -> 직원 법인카드 목록 조회
+	public List<Map<String, Object>> EmployeeCorporateCardList(Map<String, Object> paramMap) {
+		return accountMapper.EmployeeCorporateCardList(paramMap);
+	}
+
+	// 회계 -> 직원 법인카드 소지 직원으로 고를 수 있는 본사 직원 목록 조회
+	public List<Map<String, Object>> EmployeeCorporateCardHolderList(Map<String, Object> paramMap) {
+		return accountMapper.EmployeeCorporateCardHolderList(paramMap);
+	}
+
+	// 회계 -> 직원 법인카드 등록·수정
+	public int EmployeeCorporateCardSave(Map<String, Object> paramMap) {
+		return accountMapper.EmployeeCorporateCardSave(paramMap);
+	}
+
+	// 회계 -> 선택한 연월·팀의 직원 법인카드 사용내역 조회
+	public List<Map<String, Object>> EmployeeCorporateCardPaymentList(Map<String, Object> paramMap) {
+		return accountMapper.EmployeeCorporateCardPaymentList(paramMap);
+	}
+
+	// 회계 -> 직원 법인카드 사용내역 등록·수정
+	public int EmployeeCorporateCardPaymentSave(Map<String, Object> paramMap) {
+		return accountMapper.EmployeeCorporateCardPaymentSave(paramMap);
+	}
+
+	// 회계 -> 직원 법인카드 사용내역 삭제
+	public int EmployeeCorporateCardPaymentDelete(Map<String, Object> paramMap) {
+		return accountMapper.EmployeeCorporateCardPaymentDelete(paramMap);
+	}
+
 	// 회계 -> 본사 법인카드 결제내역 저장
 	public int HeadOfficeCorporateCardPaymentSave(Map<String, Object> paramMap) {
 		int iResult = 0;

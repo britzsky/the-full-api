@@ -3470,7 +3470,137 @@
 	        del_yn=#{del_yn},
 	    </trim>
 	</insert>
-	
+
+	<!-- 직원 법인카드 목록 조회 (소지 직원 이름·현재 부서 포함) -->
+	<select id="EmployeeCorporateCardList" parameterType="map" resultType="hashmap">
+		SELECT c.idx,
+			   c.card_brand,
+			   c.card_no,
+			   c.holder_user_id,
+			   u.user_name AS holder_name,
+			   u.department,
+			   -- 소지 직원 직책 라벨 (소지 직원 후보 목록과 같은 기준)
+			   CASE
+				 WHEN u.position = 0 THEN '대표'
+				 WHEN u.position = 1 THEN '팀장'
+				 WHEN u.position = 2 THEN '파트장'
+				 WHEN u.position BETWEEN 3 AND 7 THEN '매니저'
+				 WHEN u.position = 8 THEN '영양사'
+				 ELSE ''
+			   END AS holder_position_name,
+			   c.del_yn
+		FROM tb_employee_corporate_card c
+		LEFT JOIN tb_user u ON u.user_id = c.holder_user_id
+		ORDER BY c.del_yn, u.department, IFNULL(u.position, 99), u.user_name, c.idx
+	</select>
+
+	<!-- 카드 소지 직원으로 고를 수 있는 본사 직원 목록 (현장·급식사업부·퇴사자 제외) -->
+	<select id="EmployeeCorporateCardHolderList" parameterType="map" resultType="hashmap">
+		SELECT user_id,
+			   user_name,
+			   department,
+			   -- 직책 라벨 (사용자관리 쿼리와 같은 기준)
+			   CASE
+				 WHEN position = 0 THEN '대표'
+				 WHEN position = 1 THEN '팀장'
+				 WHEN position = 2 THEN '파트장'
+				 WHEN position BETWEEN 3 AND 7 THEN '매니저'
+				 WHEN position = 8 THEN '영양사'
+				 ELSE ''
+			   END AS position_name
+		FROM tb_user
+		WHERE IFNULL(del_yn, 'N') = 'N'
+		  AND department IS NOT NULL
+		  AND department NOT IN (7, 8)
+		-- 팀 → 직책 순서 → 이름 순으로 정렬해 팀별 조직도 순서로 보이게 함
+		ORDER BY department, IFNULL(position, 99), user_name
+	</select>
+
+	<!-- 직원 법인카드 등록·수정 (idx 없으면 신규) -->
+	<insert id="EmployeeCorporateCardSave" parameterType="map">
+		INSERT INTO tb_employee_corporate_card
+			(idx, card_brand, card_no, holder_user_id, del_yn, user_id, reg_dt, update_dt)
+		VALUES
+			(NULLIF(#{idx}, ''), #{card_brand}, #{card_no}, NULLIF(#{holder_user_id}, ''), IFNULL(NULLIF(#{del_yn}, ''), 'N'), #{user_id},
+			 CONVERT_TZ(NOW(), '+00:00', '+09:00'), CONVERT_TZ(NOW(), '+00:00', '+09:00'))
+		ON DUPLICATE KEY UPDATE
+			card_brand = VALUES(card_brand),
+			card_no = VALUES(card_no),
+			holder_user_id = VALUES(holder_user_id),
+			del_yn = VALUES(del_yn),
+			user_id = VALUES(user_id),
+			update_dt = VALUES(update_dt)
+	</insert>
+
+	<!-- 선택한 연월(필요하면 팀)의 직원 법인카드 사용내역 조회 -->
+	<select id="EmployeeCorporateCardPaymentList" parameterType="map" resultType="hashmap">
+		SELECT p.sale_id,
+			   p.card_idx,
+			   c.card_brand,
+			   c.card_no,
+			   p.holder_user_id,
+			   u.user_name AS holder_name,
+			   p.department,
+			   DATE_FORMAT(p.payment_dt, '%Y-%m-%d') AS payment_dt,
+			   p.use_name,
+			   p.total,
+			   p.note,
+			   p.receipt_image,
+			   DATE_FORMAT(p.reg_dt, '%Y-%m-%d') AS reg_dt
+		FROM tb_employee_corporate_card_payment p
+		LEFT JOIN tb_employee_corporate_card c ON c.idx = p.card_idx
+		LEFT JOIN tb_user u ON u.user_id = p.holder_user_id
+		WHERE p.del_yn = 'N'
+		  AND p.payment_dt >= STR_TO_DATE(CONCAT(#{year}, '-', LPAD(#{month}, 2, '0'), '-01'), '%Y-%m-%d')
+		  AND p.payment_dt <![CDATA[ < ]]> DATE_ADD(STR_TO_DATE(CONCAT(#{year}, '-', LPAD(#{month}, 2, '0'), '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+		<if test="department != null and department != ''">
+		  AND p.department = #{department}
+		</if>
+		ORDER BY p.payment_dt, p.department, u.user_name, p.reg_dt
+	</select>
+
+	<!-- 직원 법인카드 사용내역 등록·수정 (팀·소지 직원은 저장 시점 카드 소지 직원 기준, 새 영수증이 없으면 기존 파일 유지) -->
+	<insert id="EmployeeCorporateCardPaymentSave" parameterType="map">
+		INSERT INTO tb_employee_corporate_card_payment
+			(sale_id, card_idx, holder_user_id, department, payment_dt, use_name, total, note, receipt_image, del_yn, user_id, reg_dt, update_dt)
+		SELECT #{sale_id},
+			   c.idx,
+			   c.holder_user_id,
+			   u.department,
+			   #{payment_dt},
+			   #{use_name},
+			   IFNULL(NULLIF(#{total}, ''), 0),
+			   #{note},
+			   NULLIF(#{receipt_image}, ''),
+			   'N',
+			   #{user_id},
+			   CONVERT_TZ(NOW(), '+00:00', '+09:00'),
+			   CONVERT_TZ(NOW(), '+00:00', '+09:00')
+		FROM tb_employee_corporate_card c
+		LEFT JOIN tb_user u ON u.user_id = c.holder_user_id
+		WHERE c.idx = #{card_idx}
+		ON DUPLICATE KEY UPDATE
+			card_idx = VALUES(card_idx),
+			holder_user_id = VALUES(holder_user_id),
+			department = VALUES(department),
+			payment_dt = VALUES(payment_dt),
+			use_name = VALUES(use_name),
+			total = VALUES(total),
+			note = VALUES(note),
+			receipt_image = IFNULL(VALUES(receipt_image), receipt_image),
+			user_id = VALUES(user_id),
+			update_dt = VALUES(update_dt)
+	</insert>
+
+	<!-- 직원 법인카드 사용내역 삭제 (del_yn = 'Y') -->
+	<update id="EmployeeCorporateCardPaymentDelete" parameterType="map">
+		UPDATE tb_employee_corporate_card_payment
+		SET del_yn = 'Y',
+			user_id = #{user_id},
+			update_dt = CONVERT_TZ(NOW(), '+00:00', '+09:00')
+		WHERE sale_id = #{sale_id}
+	</update>
+
 	<select id="HeadOfficeCorporateCardPaymentDelete" statementType="CALLABLE" parameterType="map">
 	    { CALL sp_sync_headoffice_corp_card_payment_delete(
 	        #{sale_id, mode=IN, jdbcType=VARCHAR},
