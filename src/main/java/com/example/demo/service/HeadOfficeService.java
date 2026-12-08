@@ -58,6 +58,144 @@ public class HeadOfficeService {
 		return headOfficeMapper.EventList(paramMap);
 	}
 
+	// 본사 관리 -> 공유물 예약: 조회 기간(from_dt~to_dt)과 겹치는 예약 목록 조회
+	public List<Map<String, Object>> SharedReservationList(Map<String, Object> paramMap) {
+		return headOfficeMapper.SharedReservationList(paramMap);
+	}
+
+	// 본사 관리 -> 공유물 예약: 등록·수정·삭제·운행일지 저장
+	// 기존 건은 신청자 본인만, 삭제는 운행일지가 없을 때만, 저장 전 같은 공유물 시간 겹침을 막고
+	// 차량 운행일지가 있으면 주행 후 km를 법인차량 관리의 예약 종료일 기록에 반영한다.
+	@Transactional(rollbackFor = Exception.class)
+	public void SharedReservationSave(Map<String, Object> paramMap) {
+		String userId = text(paramMap.get("user_id"));
+		// 예약·운행일지 모두 로그인 아이디가 있어야 저장 (신청자·수정 권한 기준)
+		if (userId.isEmpty()) throw new IllegalArgumentException("로그인 정보가 없습니다. 다시 로그인해 주세요.");
+		Object reservationId = paramMap.get("reservation_id");
+		// 수정·운행일지 저장이면 저장 전 기존 행 (신규 예약이면 null)
+		Map<String, Object> saved = null;
+		if (reservationId != null && !text(reservationId).isEmpty()) {
+			saved = headOfficeMapper.SharedReservationDetail(Map.of("reservation_id", reservationId));
+			if (saved == null) throw new IllegalArgumentException("예약을 찾을 수 없습니다.");
+			if (!text(saved.get("reg_user_id")).equals(userId)) {
+				throw new IllegalArgumentException("본인이 등록한 예약만 수정·삭제할 수 있습니다.");
+			}
+			if ("Y".equals(paramMap.get("del_yn"))) {
+				if (saved.get("after_km") != null) throw new IllegalArgumentException("운행일지가 등록된 예약은 삭제할 수 없습니다.");
+				saved.put("del_yn", "Y");
+				headOfficeMapper.SharedReservationSave(saved);
+				return;
+			}
+		} else {
+			paramMap.put("reservation_id", null);
+			paramMap.put("reg_user_id", userId);
+			paramMap.put("reg_user_name", paramMap.get("user_name_login"));
+		}
+		paramMap.put("del_yn", "N");
+
+		for (String key : List.of("title", "user_name", "resource_type", "resource_key", "start_dt", "end_dt")) {
+			if (text(paramMap.get(key)).isEmpty()) throw new IllegalArgumentException("필수 항목을 입력해 주세요.");
+		}
+		String startDt = text(paramMap.get("start_dt"));
+		String endDt = text(paramMap.get("end_dt"));
+		if (startDt.compareTo(endDt) >= 0) throw new IllegalArgumentException("종료 시각은 시작 시각보다 늦어야 합니다.");
+
+		// 사용예상인원·운행일지 km·비용(원) 칸은 숫자·쉼표 붙은 숫자 문자열 모두 받아 정수로 맞춘다 (빈 값은 null)
+		for (String key : List.of("people_cnt", "before_km", "after_km", "commute_km", "business_km",
+				"fuel_cost", "toll_cost", "etc_cost")) {
+			paramMap.put(key, toKm(paramMap.get(key)));
+		}
+		Integer afterKm = (Integer) paramMap.get("after_km");
+		boolean vehicleReservation = "CAR".equals(paramMap.get("resource_type"));
+		if (afterKm != null) {
+			if (!vehicleReservation) throw new IllegalArgumentException("법인차량 예약에만 운행일지를 등록할 수 있습니다.");
+			Integer beforeKm = (Integer) paramMap.get("before_km");
+			if (beforeKm == null) throw new IllegalArgumentException("주행 전 계기판 거리를 입력해 주세요.");
+			if (afterKm < beforeKm) throw new IllegalArgumentException("주행 후 계기판 거리는 주행 전보다 작을 수 없습니다.");
+			if (paramMap.get("commute_km") == null && paramMap.get("business_km") == null) {
+				throw new IllegalArgumentException("출퇴근용 또는 일반 업무용 중 하나는 입력해 주세요.");
+			}
+			// 출퇴근용 + 일반 업무용(빈 칸은 0) 합계가 주행거리와 같아야 함
+			Integer commuteKm = (Integer) paramMap.get("commute_km");
+			Integer businessKm = (Integer) paramMap.get("business_km");
+			int sum = (commuteKm == null ? 0 : commuteKm) + (businessKm == null ? 0 : businessKm);
+			if (sum != afterKm - beforeKm) {
+				throw new IllegalArgumentException("출퇴근용과 일반 업무용을 더한 거리(" + sum + "km)가 주행거리("
+						+ (afterKm - beforeKm) + "km)와 같아야 합니다.");
+			}
+		}
+
+		Map<String, Object> overlap = headOfficeMapper.SharedReservationOverlap(paramMap);
+		if (overlap != null && !overlap.isEmpty()) {
+			throw new IllegalArgumentException("같은 시간에 이미 예약이 있습니다. (" + overlap.get("start_dt") + "~"
+					+ overlap.get("end_dt") + " " + overlap.get("title") + ", " + overlap.get("user_name") + ")");
+		}
+		headOfficeMapper.SharedReservationSave(paramMap);
+
+		if (afterKm != null) {
+			headOfficeMapper.SharedDriveLogSave(paramMap);
+			// 계기판 사진을 바꿔 저장하면 법인차량 관리의 이전 사진 기록을 지운다.
+			if (saved != null) {
+				for (String key : List.of("before_image", "after_image")) {
+					String oldImage = text(saved.get(key));
+					if (!oldImage.isEmpty() && !oldImage.equals(text(paramMap.get(key)))) {
+						headOfficeMapper.SharedCarImageDelete(Map.of("exterior_image", oldImage));
+					}
+				}
+			}
+		}
+
+		// 예약 시각만 수정해도 연결된 운행일지의 km를 해당 종료일에 반영한다.
+		Integer mileage = afterKm;
+		if (mileage == null && saved != null) mileage = toKm(saved.get("after_km"));
+		if (vehicleReservation && mileage != null) {
+			headOfficeMapper.SharedCarMileageUpsert(Map.of("car_number", paramMap.get("resource_key"),
+					"service_dt", endDt.substring(0, 10), "mileage", mileage, "user_id", userId));
+		}
+	}
+
+	// 본사 관리 -> 공유물 관리: 사용 중인 회의실·휴게실 목록 조회
+	public List<Map<String, Object>> SharedResourceList(Map<String, Object> paramMap) {
+		return headOfficeMapper.SharedResourceList(paramMap);
+	}
+
+	// 본사 관리 -> 공유물 관리: 모달의 회의실·휴게실 목록(rows)을 화면 순서대로 저장
+	// 삭제 표시(del_yn=Y) 행은 남은 예약이 없을 때만 저장하고, 새 행은 resource_id 없이 등록한다.
+	@SuppressWarnings("unchecked")
+	@Transactional(rollbackFor = Exception.class)
+	public void SharedResourceSave(Map<String, Object> paramMap) {
+		String userId = text(paramMap.get("user_id"));
+		int sortNo = 0;
+		for (Map<String, Object> row : (List<Map<String, Object>>) paramMap.get("rows")) {
+			boolean delete = "Y".equals(row.get("del_yn"));
+			String name = text(row.get("resource_name"));
+			if (!List.of("ROOM", "REST").contains(text(row.get("resource_type")))) {
+				throw new IllegalArgumentException("분류를 선택해 주세요.");
+			}
+			if (name.isEmpty()) throw new IllegalArgumentException("공유물 이름을 입력해 주세요.");
+			if (delete && headOfficeMapper.SharedResourceFutureCount(row) > 0) {
+				throw new IllegalArgumentException(name + "에 오늘 이후 예약이 있어 삭제할 수 없습니다.");
+			}
+			row.put("resource_name", name);
+			row.put("del_yn", delete ? "Y" : "N");
+			row.put("sort_no", delete ? 0 : ++sortNo);
+			row.put("user_id", userId);
+			headOfficeMapper.SharedResourceSave(row);
+		}
+	}
+
+	// 요청 값을 앞뒤 공백 없는 문자열로 바꾼다 (null은 빈 문자열)
+	private static String text(Object value) {
+		return value == null ? "" : String.valueOf(value).trim();
+	}
+
+	// km 입력값(숫자 또는 "12,410" 같은 문자열)을 정수로 바꾼다 (빈 값은 null)
+	private static Integer toKm(Object value) {
+		String s = text(value).replace(",", "");
+		if (s.isEmpty()) return null;
+		return (int) Math.round(Double.parseDouble(s));
+	}
+
 	// 본사 -> 인원카운팅 목록 조회
 	public List<Map<String, Object>> PeopleCountingList(Map<String, Object> paramMap) {
 		return headOfficeMapper.PeopleCountingList(paramMap);

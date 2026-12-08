@@ -135,6 +135,154 @@
 			  AND type != 1
     </select>
     
+    <!-- 공유물 예약과 연결된 운행일지 조회 칸 (시각은 화면 형식 'YYYY-MM-DD HH:mm' 문자열) -->
+    <sql id="SharedReservationColumns">
+        r.reservation_id, r.resource_type, r.resource_key, r.title,
+        DATE_FORMAT(r.start_dt, '%Y-%m-%d %H:%i') AS start_dt,
+        DATE_FORMAT(r.end_dt, '%Y-%m-%d %H:%i') AS end_dt,
+        r.user_name, r.people_cnt, r.content,
+        d.before_km, d.after_km, d.visit_place, d.commute_km, d.business_km,
+        d.fuel_cost, d.toll_cost, d.etc_cost,
+        d.purpose, d.passenger, d.note, d.before_image, d.after_image,
+        r.reg_user_id, r.reg_user_name, r.del_yn
+    </sql>
+
+    <!-- 공유물 예약: 조회 기간(from_dt~to_dt, 끝 날짜 포함)과 사용 시간이 겹치는 예약 목록 -->
+    <select id="SharedReservationList" parameterType="map" resultType="hashmap">
+        SELECT <include refid="SharedReservationColumns"/>
+        FROM tb_headoffice_shared_reservation r
+        LEFT JOIN tb_headoffice_vehicle_drive_log d ON d.reservation_id = r.reservation_id
+        WHERE r.del_yn = 'N'
+          AND r.start_dt <![CDATA[<]]> DATE_ADD(#{to_dt}, INTERVAL 1 DAY)
+          AND r.end_dt <![CDATA[>]]> #{from_dt}
+        ORDER BY r.start_dt
+    </select>
+
+    <!-- 공유물 예약: 같은 공유물에서 사용 시간이 겹치는 다른 예약 1건 (끝 시각 = 다음 시작 시각은 겹침 아님) -->
+    <select id="SharedReservationOverlap" parameterType="map" resultType="hashmap">
+        SELECT DATE_FORMAT(start_dt, '%Y-%m-%d %H:%i') AS start_dt,
+               DATE_FORMAT(end_dt, '%Y-%m-%d %H:%i') AS end_dt
+        FROM tb_headoffice_shared_reservation
+        WHERE del_yn = 'N'
+          AND resource_type = #{resource_type}
+          AND resource_key = #{resource_key}
+          AND reservation_id <![CDATA[<>]]> IFNULL(#{reservation_id}, 0)
+          AND start_dt <![CDATA[<]]> #{end_dt}
+          AND end_dt <![CDATA[>]]> #{start_dt}
+        ORDER BY start_dt
+        LIMIT 1
+    </select>
+
+    <!-- 수정·삭제 중 같은 예약의 운행일지가 동시에 바뀌지 않도록 잠금 -->
+    <select id="SharedReservationDetail" parameterType="map" resultType="hashmap">
+        SELECT <include refid="SharedReservationColumns"/>
+        FROM tb_headoffice_shared_reservation r
+        LEFT JOIN tb_headoffice_vehicle_drive_log d ON d.reservation_id = r.reservation_id
+        WHERE r.reservation_id = #{reservation_id}
+        FOR UPDATE
+    </select>
+
+    <!-- 공유물 예약 등록·수정·삭제 표시 (신청자·등록일시는 처음 값 유지) -->
+    <insert id="SharedReservationSave" parameterType="map" useGeneratedKeys="true" keyProperty="reservation_id">
+        INSERT INTO tb_headoffice_shared_reservation (
+            reservation_id, resource_type, resource_key, title, start_dt, end_dt,
+            user_name, people_cnt, content,
+            reg_user_id, reg_user_name, del_yn, reg_dt, update_dt
+        ) VALUES (
+            #{reservation_id}, #{resource_type}, #{resource_key}, #{title}, #{start_dt}, #{end_dt},
+            #{user_name}, #{people_cnt}, #{content},
+            #{reg_user_id}, #{reg_user_name}, IFNULL(#{del_yn}, 'N'),
+            CONVERT_TZ(NOW(), '+00:00', '+09:00'), CONVERT_TZ(NOW(), '+00:00', '+09:00')
+        )
+        ON DUPLICATE KEY UPDATE
+            reservation_id = LAST_INSERT_ID(reservation_id),
+            resource_type = VALUES(resource_type), resource_key = VALUES(resource_key),
+            title = VALUES(title), start_dt = VALUES(start_dt), end_dt = VALUES(end_dt),
+            user_name = VALUES(user_name),
+            people_cnt = VALUES(people_cnt), content = VALUES(content),
+            del_yn = VALUES(del_yn),
+            update_dt = CONVERT_TZ(NOW(), '+00:00', '+09:00')
+    </insert>
+
+    <!-- 차량 예약 한 건의 운행일지 등록·수정 -->
+    <insert id="SharedDriveLogSave" parameterType="map">
+        INSERT INTO tb_headoffice_vehicle_drive_log (
+            reservation_id, before_km, after_km, visit_place, commute_km, business_km,
+            fuel_cost, toll_cost, etc_cost, purpose, passenger, note, before_image, after_image
+        ) VALUES (
+            #{reservation_id}, #{before_km}, #{after_km}, #{visit_place}, #{commute_km}, #{business_km},
+            #{fuel_cost}, #{toll_cost}, #{etc_cost}, #{purpose}, #{passenger}, #{note}, #{before_image}, #{after_image}
+        )
+        ON DUPLICATE KEY UPDATE
+            before_km = VALUES(before_km), after_km = VALUES(after_km),
+            visit_place = VALUES(visit_place),
+            commute_km = VALUES(commute_km), business_km = VALUES(business_km),
+            fuel_cost = VALUES(fuel_cost), toll_cost = VALUES(toll_cost), etc_cost = VALUES(etc_cost),
+            purpose = VALUES(purpose), passenger = VALUES(passenger), note = VALUES(note),
+            before_image = VALUES(before_image), after_image = VALUES(after_image)
+    </insert>
+
+    <!-- 운행일지의 주행 후 km를 법인차량 관리 그날 기록에 반영 (기록이 있으면 km만, 더 큰 값 유지) -->
+    <!-- 상태 메모: 새 기록은 '1. 키로수 입력(공유물 예약)', 기존 메모가 있으면 다음 번호 줄로 한 번만 덧붙임 -->
+    <insert id="SharedCarMileageUpsert" parameterType="map">
+        INSERT INTO tb_thefull_car_management (car_number, service_dt, car_name, mileage, exterior_note, user_id, update_dt)
+        SELECT car_number, #{service_dt}, car_name, #{mileage}, '1. 키로수 입력(공유물 예약)', #{user_id},
+               DATE_FORMAT(CONVERT_TZ(NOW(), '+00:00', '+09:00'), '%Y-%m-%d')
+        FROM tb_thefull_car_list
+        WHERE car_number = #{car_number}
+        LIMIT 1
+        ON DUPLICATE KEY UPDATE
+            exterior_note = CASE
+                WHEN IFNULL(tb_thefull_car_management.exterior_note, '') = '' THEN VALUES(exterior_note)
+                WHEN tb_thefull_car_management.exterior_note LIKE '%키로수 입력(공유물 예약)%' THEN tb_thefull_car_management.exterior_note
+                ELSE LEFT(CONCAT(tb_thefull_car_management.exterior_note, CHAR(10),
+                    CHAR_LENGTH(tb_thefull_car_management.exterior_note)
+                        - CHAR_LENGTH(REPLACE(tb_thefull_car_management.exterior_note, CHAR(10), '')) + 2,
+                    '. 키로수 입력(공유물 예약)'), 255)
+            END,
+            mileage = GREATEST(IFNULL(tb_thefull_car_management.mileage, 0), VALUES(mileage)),
+            user_id = VALUES(user_id),
+            update_dt = VALUES(update_dt)
+    </insert>
+
+    <!-- 공유물 예약 -> 운행일지 계기판 사진을 바꿔 저장할 때 이전 사진의 법인차량 사진 기록 삭제 -->
+    <delete id="SharedCarImageDelete" parameterType="map">
+        DELETE FROM tb_thefull_car_image_management
+        WHERE exterior_image = #{exterior_image}
+    </delete>
+
+    <!-- 공유물 예약 화면에 보일 회의실·휴게실 목록 (공유물 관리 순서대로) -->
+    <select id="SharedResourceList" parameterType="map" resultType="map">
+        SELECT resource_id, resource_type, resource_name, sort_no
+        FROM tb_headoffice_shared_resource
+        WHERE del_yn = 'N'
+        ORDER BY sort_no, resource_id
+    </select>
+
+    <!-- 회의실·휴게실 한 건 저장 (resource_id가 없으면 새로 등록, 있으면 이름·분류·순서·삭제 여부 수정) -->
+    <insert id="SharedResourceSave" parameterType="map">
+        INSERT INTO tb_headoffice_shared_resource (
+            resource_id, resource_type, resource_name, sort_no, del_yn, reg_user_id, reg_dt, update_dt
+        ) VALUES (
+            #{resource_id}, #{resource_type}, #{resource_name}, #{sort_no}, #{del_yn}, #{user_id},
+            CONVERT_TZ(NOW(), '+00:00', '+09:00'), CONVERT_TZ(NOW(), '+00:00', '+09:00')
+        )
+        ON DUPLICATE KEY UPDATE
+            resource_type = VALUES(resource_type), resource_name = VALUES(resource_name),
+            sort_no = VALUES(sort_no), del_yn = VALUES(del_yn),
+            update_dt = CONVERT_TZ(NOW(), '+00:00', '+09:00')
+    </insert>
+
+    <!-- 공유물에 남은 예약 수 (지금 이후에 끝나는 삭제 안 된 예약, 공유물 삭제 전 확인용) -->
+    <select id="SharedResourceFutureCount" parameterType="map" resultType="int">
+        SELECT COUNT(*)
+        FROM tb_headoffice_shared_reservation
+        WHERE resource_type = #{resource_type}
+          AND resource_key = CAST(#{resource_id} AS CHAR)
+          AND del_yn = 'N'
+          AND end_dt <![CDATA[>=]]> CONVERT_TZ(NOW(), '+00:00', '+09:00')
+    </select>
+
     <select id="PeopleCountingList" parameterType="map" resultType="hashmap">
     	SELECT a.account_id
 			 , a.account_name

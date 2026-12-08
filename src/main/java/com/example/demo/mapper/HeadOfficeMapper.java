@@ -125,4 +125,14 @@ public interface HeadOfficeMapper {
 	List<Map<String, Object>> ErpSurveyStats(Map<String, Object> paramMap);							// ERP 만족도 -> 문항별 통계 조회
 	Map<String, Object> ErpSurveyOverallStats(Map<String, Object> paramMap);						// ERP 만족도 -> 전체 요약 통계 조회
 	List<String> ErpSurveyCommentList(Map<String, Object> paramMap);								// ERP 만족도 -> 추가 의견 목록 조회 (관리자용, 작성자 비노출)
+	List<Map<String, Object>> SharedReservationList(Map<String, Object> paramMap);					// 공유물 예약 -> 기간과 겹치는 예약 목록 조회
+	Map<String, Object> SharedReservationOverlap(Map<String, Object> paramMap);						// 공유물 예약 -> 같은 공유물·시간에 겹치는 예약 1건 조회
+	Map<String, Object> SharedReservationDetail(Map<String, Object> paramMap);						// 공유물 예약 -> 예약 번호로 한 건 조회
+	int SharedReservationSave(Map<String, Object> paramMap);										// 공유물 예약 -> 등록·수정·삭제 표시
+	int SharedDriveLogSave(Map<String, Object> paramMap);										// 차량 예약 -> 운행일지 등록·수정
+	int SharedCarMileageUpsert(Map<String, Object> paramMap);										// 공유물 예약 -> 운행일지 주행 후 km를 법인차량 관리 기록에 반영
+	int SharedCarImageDelete(Map<String, Object> paramMap);										// 공유물 예약 -> 운행일지에서 바꾼 이전 계기판 사진을 법인차량 사진 기록에서 삭제
+	List<Map<String, Object>> SharedResourceList(Map<String, Object> paramMap);					// 공유물 관리 -> 사용 중인 회의실·휴게실 목록 조회
+	int SharedResourceSave(Map<String, Object> paramMap);											// 공유물 관리 -> 회의실·휴게실 한 건 등록·수정·삭제 표시
+	int SharedResourceFutureCount(Map<String, Object> paramMap);										// 공유물 관리 -> 공유물에 남은 오늘 이후 예약 수 조회
 }

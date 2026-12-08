@@ -163,7 +163,57 @@ public class HeadOfficeController {
     	return obj.toString();
 	}
 	
-	/* 
+	/*
+	 * part		: 본사
+	 * method 	: SharedReservationList
+	 * comment 	: 본사 관리 -> 공유물 예약 기간 조회 (from_dt~to_dt, 끝 날짜 포함)
+	 */
+	@GetMapping("HeadOffice/SharedReservationList")
+	public String SharedReservationList(@RequestParam Map<String, Object> paramMap) {
+		return new Gson().toJson(headOfficeService.SharedReservationList(paramMap));
+	}
+
+	/*
+	 * part		: 본사
+	 * method 	: SharedReservationSave
+	 * comment 	: 본사 관리 -> 공유물 예약 등록·수정·삭제(del_yn=Y)·운행일지 저장
+	 */
+	@PostMapping("HeadOffice/SharedReservationSave")
+	public Map<String, Object> SharedReservationSave(@RequestBody Map<String, Object> paramMap) {
+		try {
+			headOfficeService.SharedReservationSave(paramMap);
+			return Map.of("code", 200, "message", "저장되었습니다.");
+		} catch (IllegalArgumentException ex) {
+			return Map.of("code", 400, "message", ex.getMessage());
+		}
+	}
+
+	/*
+	 * part		: 본사
+	 * method 	: SharedResourceList
+	 * comment 	: 본사 관리 -> 공유물 예약 화면의 회의실·휴게실 목록 조회
+	 */
+	@GetMapping("HeadOffice/SharedResourceList")
+	public String SharedResourceList(@RequestParam Map<String, Object> paramMap) {
+		return new Gson().toJson(headOfficeService.SharedResourceList(paramMap));
+	}
+
+	/*
+	 * part		: 본사
+	 * method 	: SharedResourceSave
+	 * comment 	: 본사 관리 -> 공유물 관리 모달 저장 (rows: 회의실·휴게실 목록, 삭제는 del_yn=Y)
+	 */
+	@PostMapping("HeadOffice/SharedResourceSave")
+	public Map<String, Object> SharedResourceSave(@RequestBody Map<String, Object> paramMap) {
+		try {
+			headOfficeService.SharedResourceSave(paramMap);
+			return Map.of("code", 200, "message", "저장되었습니다.");
+		} catch (IllegalArgumentException ex) {
+			return Map.of("code", 400, "message", ex.getMessage());
+		}
+	}
+
+	/*
 	 * part		: 본사
      * method 	: PeopleCountingList
      * comment 	: 본사 -> 관리표 -> 인원증감 조회
