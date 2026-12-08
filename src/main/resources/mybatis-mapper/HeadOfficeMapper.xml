@@ -1505,6 +1505,19 @@
         )
 	</select>
 	
+	<!-- 웰스토리 적립금에서 집계표 매입에 대응하는 부가세를 차감한다. -->
+	<sql id="WelstoryReserveSupplyJoin">
+		LEFT JOIN (
+			SELECT account_id, MONTH(saleDate) AS purchase_month,
+			       SUM(IFNULL(vat, 0)) AS vat
+			FROM tb_account_purchase_tally
+			WHERE type = 1
+			  AND saleDate >= MAKEDATE(#{year}, 1)
+			  AND saleDate <![CDATA[<]]> MAKEDATE(#{year} + 1, 1)
+			GROUP BY account_id, MONTH(saleDate)
+		) RS ON T.type = 1 AND RS.account_id = T.account_id AND RS.purchase_month = T.count_month
+	</sql>
+
 	<select id="AccountMappingPurchaseList" parameterType="map" resultType="hashmap">
     	SELECT T2.type,
 			   T2.name,
@@ -1518,11 +1531,16 @@
 			 COALESCE(day_21, 0) + COALESCE(day_22, 0) + COALESCE(day_23, 0) + COALESCE(day_24, 0) +
 			 COALESCE(day_25, 0) + COALESCE(day_26, 0) + COALESCE(day_27, 0) + COALESCE(day_28, 0) +
 			 COALESCE(day_29, 0) + COALESCE(day_30, 0) + COALESCE(day_31, 0)
-			)) as total
+			)
+			<if test='reserve_supply_yn == "Y"'>- COALESCE(RS.vat, 0)</if>
+		) as total
 		FROM tb_account_tally_sheet T
 		JOIN tb_account_mapping T2
 		ON T2.type = T.type
 		AND IFNULL(T2.del_yn, 'N') = 'N'
+		<if test='reserve_supply_yn == "Y"'>
+			<include refid="WelstoryReserveSupplyJoin"/>
+		</if>
 		WHERE T.count_year = #{year}
 		<if test="month != null">
 	    AND count_month = #{month}
@@ -1549,12 +1567,17 @@
 			   	 COALESCE(day_21, 0) + COALESCE(day_22, 0) + COALESCE(day_23, 0) + COALESCE(day_24, 0) +
 			   	 COALESCE(day_25, 0) + COALESCE(day_26, 0) + COALESCE(day_27, 0) + COALESCE(day_28, 0) +
 			   	 COALESCE(day_29, 0) + COALESCE(day_30, 0) + COALESCE(day_31, 0)
-			   )) AS total
+			   )
+				<if test='reserve_supply_yn == "Y"'>- COALESCE(RS.vat, 0)</if>
+			) AS total
 				FROM tb_account_tally_sheet T
 				JOIN tb_account_mapping T2
 				ON T2.type = T.type
 				LEFT OUTER JOIN tb_account A
 				ON A.account_id = T.account_id
+			<if test='reserve_supply_yn == "Y"'>
+				<include refid="WelstoryReserveSupplyJoin"/>
+			</if>
 			WHERE T.count_year = #{year}
 		<if test="month != null and month != ''">
 			AND T.count_month = #{month}
