@@ -2760,6 +2760,104 @@ public class AccountController {
 
 	/*
 	 * part : 회계
+	 * method : EmployeeCorporateCardList
+	 * comment : 회계 -> 직원 법인카드 목록 조회 (소지 직원 이름·부서 포함)
+	 */
+	@GetMapping("Account/EmployeeCorporateCardList")
+	public String EmployeeCorporateCardList(@RequestParam Map<String, Object> paramMap) {
+		return new Gson().toJson(accountService.EmployeeCorporateCardList(paramMap));
+	}
+
+	/*
+	 * part : 회계
+	 * method : EmployeeCorporateCardHolderList
+	 * comment : 회계 -> 직원 법인카드 소지 직원으로 고를 수 있는 본사 직원 목록 조회
+	 */
+	@GetMapping("Account/EmployeeCorporateCardHolderList")
+	public String EmployeeCorporateCardHolderList(@RequestParam Map<String, Object> paramMap) {
+		return new Gson().toJson(accountService.EmployeeCorporateCardHolderList(paramMap));
+	}
+
+	/*
+	 * part : 회계
+	 * method : EmployeeCorporateCardSave
+	 * comment : 회계 -> 직원 법인카드 등록·수정 (카드 목록을 한 번에 저장)
+	 */
+	@PostMapping("Account/EmployeeCorporateCardSave")
+	public String EmployeeCorporateCardSave(@RequestBody List<Map<String, Object>> paramList) {
+		int iResult = 0;
+		for (Map<String, Object> paramMap : paramList) {
+			iResult += accountService.EmployeeCorporateCardSave(paramMap);
+		}
+
+		JsonObject obj = new JsonObject();
+		obj.addProperty("code", iResult > 0 ? 200 : 400);
+		obj.addProperty("message", iResult > 0 ? "성공" : "실패");
+		return obj.toString();
+	}
+
+	/*
+	 * part : 회계
+	 * method : EmployeeCorporateCardPaymentList
+	 * comment : 회계 -> 선택한 연월(팀 선택 시 해당 팀만)의 직원 법인카드 사용내역 조회
+	 */
+	@GetMapping("Account/EmployeeCorporateCardPaymentList")
+	public String EmployeeCorporateCardPaymentList(@RequestParam Map<String, Object> paramMap) {
+		return new Gson().toJson(accountService.EmployeeCorporateCardPaymentList(paramMap));
+	}
+
+	/*
+	 * part : 회계
+	 * method : EmployeeCorporateCardPaymentSave
+	 * comment : 회계 -> 직원 법인카드 사용내역 한 건 저장 (영수증 파일이 오면 저장 후 경로 반영, 응답에 sale_id 포함)
+	 */
+	@PostMapping(value = "Account/EmployeeCorporateCardPaymentSave", consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+	public String EmployeeCorporateCardPaymentSave(
+			@RequestParam Map<String, String> params,
+			@RequestPart(value = "file", required = false) MultipartFile file) {
+		Map<String, Object> paramMap = new HashMap<>(params);
+
+		// 신규 행은 서버에서 사용내역 번호를 만든다.
+		String saleId = String.valueOf(paramMap.getOrDefault("sale_id", "")).trim();
+		if (saleId.isEmpty() || "null".equalsIgnoreCase(saleId)) {
+			saleId = "EMP" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
+		}
+		paramMap.put("sale_id", saleId);
+
+		JsonObject obj = new JsonObject();
+		try {
+			// 새 파일이 없으면 빈 값으로 보내 기존 영수증 경로를 유지한다.
+			paramMap.put("receipt_image", file != null && !file.isEmpty() ? saveReceiptFile(saleId, file) : "");
+		} catch (IOException e) {
+			log.error("직원 법인카드 영수증 저장 실패: {}", e.getMessage(), e);
+			obj.addProperty("code", 400);
+			obj.addProperty("message", "영수증 파일 저장 실패");
+			return obj.toString();
+		}
+
+		int iResult = accountService.EmployeeCorporateCardPaymentSave(paramMap);
+		obj.addProperty("code", iResult > 0 ? 200 : 400);
+		obj.addProperty("message", iResult > 0 ? "성공" : "실패");
+		obj.addProperty("sale_id", saleId);
+		return obj.toString();
+	}
+
+	/*
+	 * part : 회계
+	 * method : EmployeeCorporateCardPaymentDelete
+	 * comment : 회계 -> 직원 법인카드 사용내역 삭제 (집계표와 무관하므로 del_yn만 변경)
+	 */
+	@PostMapping("Account/EmployeeCorporateCardPaymentDelete")
+	public String EmployeeCorporateCardPaymentDelete(@RequestBody Map<String, Object> params) {
+		int iResult = accountService.EmployeeCorporateCardPaymentDelete(params);
+		JsonObject obj = new JsonObject();
+		obj.addProperty("code", iResult > 0 ? 200 : 400);
+		obj.addProperty("message", iResult > 0 ? "성공" : "실패");
+		return obj.toString();
+	}
+
+	/*
+	 * part : 회계
 	 * method : HeadOfficeCorporateCardPaymentAllSave
 	 * comment : 회계 -> 본사 법인카드 결제내역 전체 저장
 	 */

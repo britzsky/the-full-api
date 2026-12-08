@@ -203,20 +203,21 @@ public class OperateController {
         }
 
         // 본월 집계표 저장
+        // 손익 프로시저가 웰스토리·아워홈 이익률 차액을 매입·원가 사본에서 읽으므로, 매입 연동을 먼저 끝낸 뒤 손익을 계산한다
         if (!nowList.isEmpty()) {
             for (Map<String, Object> paramMap : nowList) {
                 iResult += operateService.TallyNowMonthSave(paramMap);
-                iResult += operateService.processProfitLoss(paramMap);
                 syncTallySheetToPurchaseTally(paramMap);
+                iResult += operateService.processProfitLoss(paramMap);
             }
         }
 
-        // 이월 집계표 저장
+        // 이월 집계표 저장 (본월과 같은 순서: 집계표 저장 → 매입 연동 → 손익 계산)
         if (!beforeList.isEmpty()) {
             for (Map<String, Object> paramMap : beforeList) {
                 iResult += operateService.TallyBeforeMonthSave(paramMap);
-                iResult += operateService.processProfitLoss(paramMap);
                 syncTallySheetToPurchaseTally(paramMap);
+                iResult += operateService.processProfitLoss(paramMap);
             }
         }
 

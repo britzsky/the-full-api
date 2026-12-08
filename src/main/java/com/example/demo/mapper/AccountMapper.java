@@ -133,6 +133,12 @@ public interface AccountMapper {
 	void HeadOfficeCorporateCardPaymentDelete(Map<String, Object> paramMap);							// 회계 -> 본사 법인카드 결제내역 삭제
 	int HeadOfficeCorporateCardPaymentDetailDelete(Map<String, Object> paramMap);						// 회계 -> 본사 법인카드 결제내역 상세 삭제
 	int HeadOfficeCorporateCardSave(Map<String, Object> paramMap);										// 회계 -> 본사 법인카드 저장
+	List<Map<String, Object>> EmployeeCorporateCardList(Map<String, Object> paramMap); 					// 회계 -> 직원 법인카드 목록 조회
+	List<Map<String, Object>> EmployeeCorporateCardHolderList(Map<String, Object> paramMap); 			// 회계 -> 직원 법인카드 소지 직원 후보 조회
+	int EmployeeCorporateCardSave(Map<String, Object> paramMap);										// 회계 -> 직원 법인카드 저장
+	List<Map<String, Object>> EmployeeCorporateCardPaymentList(Map<String, Object> paramMap); 			// 회계 -> 직원 법인카드 사용내역 조회
+	int EmployeeCorporateCardPaymentSave(Map<String, Object> paramMap);									// 회계 -> 직원 법인카드 사용내역 저장
+	int EmployeeCorporateCardPaymentDelete(Map<String, Object> paramMap);								// 회계 -> 직원 법인카드 사용내역 삭제
 	int HeadOfficeCorporateCardPaymentSave(Map<String, Object> paramMap);								// 회계 -> 본사 법인카드 결제내역 저장
 	int HeadOfficeCorporateCardPaymentDetailLSave(Map<String, Object> paramMap);						// 회계 -> 본사 법인카드 상세내역 저장
 	String HeadOfficeCorporateCardReceiptImageBySaleId(Map<String, Object> paramMap);					// 회계 -> 본사 법인카드 영수증 경로 조회
