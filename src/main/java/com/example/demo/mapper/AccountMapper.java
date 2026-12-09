@@ -189,6 +189,9 @@ public interface AccountMapper {
 	List<Map<String, Object>> PurchaseManagerAccountMapList(Map<String, Object> paramMap);				// 현장 -> 구입 업장관리 -> 관리자별 매핑 거래처 목록
 	int PurchaseManagerAccountMapDelete(Map<String, Object> paramMap);									// 현장 -> 구입 업장관리 -> 매핑 전체 삭제 (user_id 기준)
 	int PurchaseManagerAccountMapSave(Map<String, Object> paramMap);									// 현장 -> 구입 업장관리 -> 매핑 단건 저장
+	List<Map<String, Object>> PurchaseBuyerList(Map<String, Object> paramMap);							// 현장 -> 구입 업장관리 -> 구매 체크 담당자 후보(운영팀)와 지정 여부
+	int PurchaseBuyerDelete(Map<String, Object> paramMap);												// 현장 -> 구입 업장관리 -> 구매 체크 담당자 전체 삭제
+	int PurchaseBuyerSave(Map<String, Object> paramMap);												// 현장 -> 구입 업장관리 -> 구매 체크 담당자 단건 저장
 
 	// 출, 퇴근 기록
 	Map<String, Object> AccountCoordinateInfo(Map<String, Object> paramMap);							// 출, 퇴근 기록 -> 사업장 기준 좌표 조회
