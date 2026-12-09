@@ -78,7 +78,7 @@
                         WHEN u.department = 6 THEN '개발팀'
                         WHEN u.department = 7 THEN '현장'
                         WHEN u.department = 9 THEN '기획팀'
-                        WHEN u.department = 10 THEN '콘텐츠기획팀'
+                        WHEN u.department = 10 THEN '콘텐츠전략팀'
                         ELSE CAST(u.department AS CHAR)
                     END
                 END AS dept_or_account_name,

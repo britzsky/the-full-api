@@ -63,6 +63,11 @@ public class HeadOfficeService {
 		return headOfficeMapper.SharedReservationList(paramMap);
 	}
 
+	// 본사 관리 -> 공유물 예약: 운행일지 직전 km 조회 (같은 차량이면서 이 예약 시작 이전에 끝난 가장 최근 운행)
+	public Map<String, Object> SharedLastDriveKm(Map<String, Object> paramMap) {
+		return headOfficeMapper.SharedLastDriveKm(paramMap);
+	}
+
 	// 본사 관리 -> 공유물 예약: 등록·수정·삭제·운행일지 저장
 	// 기존 건은 신청자 본인만, 삭제는 운행일지가 없을 때만, 저장 전 같은 공유물 시간 겹침을 막고
 	// 차량 운행일지가 있으면 주행 후 km를 법인차량 관리의 예약 종료일 기록에 반영한다.
@@ -70,18 +75,21 @@ public class HeadOfficeService {
 	public void SharedReservationSave(Map<String, Object> paramMap) {
 		String userId = text(paramMap.get("user_id"));
 		// 예약·운행일지 모두 로그인 아이디가 있어야 저장 (신청자·수정 권한 기준)
-		if (userId.isEmpty()) throw new IllegalArgumentException("로그인 정보가 없습니다. 다시 로그인해 주세요.");
+		if (userId.isEmpty())
+			throw new IllegalArgumentException("로그인 정보가 없습니다. 다시 로그인해 주세요.");
 		Object reservationId = paramMap.get("reservation_id");
 		// 수정·운행일지 저장이면 저장 전 기존 행 (신규 예약이면 null)
 		Map<String, Object> saved = null;
 		if (reservationId != null && !text(reservationId).isEmpty()) {
 			saved = headOfficeMapper.SharedReservationDetail(Map.of("reservation_id", reservationId));
-			if (saved == null) throw new IllegalArgumentException("예약을 찾을 수 없습니다.");
+			if (saved == null)
+				throw new IllegalArgumentException("예약을 찾을 수 없습니다.");
 			if (!text(saved.get("reg_user_id")).equals(userId)) {
 				throw new IllegalArgumentException("본인이 등록한 예약만 수정·삭제할 수 있습니다.");
 			}
 			if ("Y".equals(paramMap.get("del_yn"))) {
-				if (saved.get("after_km") != null) throw new IllegalArgumentException("운행일지가 등록된 예약은 삭제할 수 없습니다.");
+				if (saved.get("after_km") != null)
+					throw new IllegalArgumentException("운행일지가 등록된 예약은 삭제할 수 없습니다.");
 				saved.put("del_yn", "Y");
 				headOfficeMapper.SharedReservationSave(saved);
 				return;
@@ -94,11 +102,13 @@ public class HeadOfficeService {
 		paramMap.put("del_yn", "N");
 
 		for (String key : List.of("title", "user_name", "resource_type", "resource_key", "start_dt", "end_dt")) {
-			if (text(paramMap.get(key)).isEmpty()) throw new IllegalArgumentException("필수 항목을 입력해 주세요.");
+			if (text(paramMap.get(key)).isEmpty())
+				throw new IllegalArgumentException("필수 항목을 입력해 주세요.");
 		}
 		String startDt = text(paramMap.get("start_dt"));
 		String endDt = text(paramMap.get("end_dt"));
-		if (startDt.compareTo(endDt) >= 0) throw new IllegalArgumentException("종료 시각은 시작 시각보다 늦어야 합니다.");
+		if (startDt.compareTo(endDt) >= 0)
+			throw new IllegalArgumentException("종료 시각은 시작 시각보다 늦어야 합니다.");
 
 		// 사용예상인원·운행일지 km·비용(원) 칸은 숫자·쉼표 붙은 숫자 문자열 모두 받아 정수로 맞춘다 (빈 값은 null)
 		for (String key : List.of("people_cnt", "before_km", "after_km", "commute_km", "business_km",
@@ -108,10 +118,13 @@ public class HeadOfficeService {
 		Integer afterKm = (Integer) paramMap.get("after_km");
 		boolean vehicleReservation = "CAR".equals(paramMap.get("resource_type"));
 		if (afterKm != null) {
-			if (!vehicleReservation) throw new IllegalArgumentException("법인차량 예약에만 운행일지를 등록할 수 있습니다.");
+			if (!vehicleReservation)
+				throw new IllegalArgumentException("법인차량 예약에만 운행일지를 등록할 수 있습니다.");
 			Integer beforeKm = (Integer) paramMap.get("before_km");
-			if (beforeKm == null) throw new IllegalArgumentException("주행 전 계기판 거리를 입력해 주세요.");
-			if (afterKm < beforeKm) throw new IllegalArgumentException("주행 후 계기판 거리는 주행 전보다 작을 수 없습니다.");
+			if (beforeKm == null)
+				throw new IllegalArgumentException("주행 전 계기판 거리를 입력해 주세요.");
+			if (afterKm < beforeKm)
+				throw new IllegalArgumentException("주행 후 계기판 거리는 주행 전보다 작을 수 없습니다.");
 			if (paramMap.get("commute_km") == null && paramMap.get("business_km") == null) {
 				throw new IllegalArgumentException("출퇴근용 또는 일반 업무용 중 하나는 입력해 주세요.");
 			}
@@ -147,7 +160,8 @@ public class HeadOfficeService {
 
 		// 예약 시각만 수정해도 연결된 운행일지의 km를 해당 종료일에 반영한다.
 		Integer mileage = afterKm;
-		if (mileage == null && saved != null) mileage = toKm(saved.get("after_km"));
+		if (mileage == null && saved != null)
+			mileage = toKm(saved.get("after_km"));
 		if (vehicleReservation && mileage != null) {
 			headOfficeMapper.SharedCarMileageUpsert(Map.of("car_number", paramMap.get("resource_key"),
 					"service_dt", endDt.substring(0, 10), "mileage", mileage, "user_id", userId));
@@ -172,7 +186,8 @@ public class HeadOfficeService {
 			if (!List.of("ROOM", "REST").contains(text(row.get("resource_type")))) {
 				throw new IllegalArgumentException("분류를 선택해 주세요.");
 			}
-			if (name.isEmpty()) throw new IllegalArgumentException("공유물 이름을 입력해 주세요.");
+			if (name.isEmpty())
+				throw new IllegalArgumentException("공유물 이름을 입력해 주세요.");
 			if (delete && headOfficeMapper.SharedResourceFutureCount(row) > 0) {
 				throw new IllegalArgumentException(name + "에 오늘 이후 예약이 있어 삭제할 수 없습니다.");
 			}
@@ -192,7 +207,8 @@ public class HeadOfficeService {
 	// km 입력값(숫자 또는 "12,410" 같은 문자열)을 정수로 바꾼다 (빈 값은 null)
 	private static Integer toKm(Object value) {
 		String s = text(value).replace(",", "");
-		if (s.isEmpty()) return null;
+		if (s.isEmpty())
+			return null;
 		return (int) Math.round(Double.parseDouble(s));
 	}
 
@@ -438,13 +454,13 @@ public class HeadOfficeService {
 				String regMonth = String.valueOf(main.get("reg_month"));
 				if (!regMonth.equals(LocalDate.now(ZoneId.of("Asia/Seoul")).toString().substring(0, 7)))
 					throw new PersonPurchaseTallyException(
-						"상신한 달(" + regMonth + ")이 지난 개인구매 문서는 결재할 수 없습니다. 반려 처리해 주세요.");
+							"상신한 달(" + regMonth + ")이 지난 개인구매 문서는 결재할 수 없습니다. 반려 처리해 주세요.");
 				checkPersonPurchaseMapping(main);
 				List<Map<String, Object>> items = headOfficeMapper.ElectronicPaymentFrReceiptItemList(paramMap);
 				for (Map<String, Object> item : items) {
 					if (item.get("sale_id") == null || String.valueOf(item.get("sale_id")).trim().isEmpty())
 						throw new PersonPurchaseTallyException(
-							"구매일자와 영수증이 첨부되지 않은 품목이 있습니다. 기안자가 후첨한 뒤 결재해 주세요.");
+								"구매일자와 영수증이 첨부되지 않은 품목이 있습니다. 기안자가 후첨한 뒤 결재해 주세요.");
 				}
 				reflectPersonPurchaseTally(main, items);
 			}
@@ -486,7 +502,7 @@ public class HeadOfficeService {
 				throw new PersonPurchaseTallyException("품목을 찾을 수 없습니다. 화면을 새로고침해 주세요.");
 			if (item.get("sale_id") != null && !String.valueOf(item.get("sale_id")).trim().isEmpty())
 				throw new PersonPurchaseTallyException(
-					"'" + item.get("item_name") + "' 품목은 이미 저장되었습니다. 화면을 새로고침해 주세요.");
+						"'" + item.get("item_name") + "' 품목은 이미 저장되었습니다. 화면을 새로고침해 주세요.");
 
 			// 구매일자는 상신한 달 안에서 오늘까지만 허용
 			LocalDate saleDate;
@@ -497,7 +513,7 @@ public class HeadOfficeService {
 			}
 			if (!regMonth.equals(saleDate.toString().substring(0, 7)) || saleDate.isAfter(today))
 				throw new PersonPurchaseTallyException(
-					"'" + item.get("item_name") + "' 품목의 구매일자는 " + regMonth + "월 안에서 오늘까지만 입력할 수 있습니다.");
+						"'" + item.get("item_name") + "' 품목의 구매일자는 " + regMonth + "월 안에서 오늘까지만 입력할 수 있습니다.");
 
 			try {
 				if (headOfficeMapper.ElectronicPaymentFrReceiptItemSave(itemParam) == 0)
@@ -505,7 +521,7 @@ public class HeadOfficeService {
 			} catch (RuntimeException e) {
 				e.printStackTrace();
 				throw new PersonPurchaseTallyException(
-					"구매일자와 영수증 저장 중 오류가 발생해 저장이 취소되었습니다. 관리자에게 문의해 주세요.");
+						"구매일자와 영수증 저장 중 오류가 발생해 저장이 취소되었습니다. 관리자에게 문의해 주세요.");
 			}
 
 			Map<String, Object> reflectItem = new HashMap<>(item);
@@ -550,7 +566,8 @@ public class HeadOfficeService {
 				// 후첨 때 입력한 구매자, 구매자 없이 저장된 이전 품목은 기안자 이름
 				Object buyer = item.get("buyer");
 				tally.put("buyer", buyer == null || String.valueOf(buyer).trim().isEmpty()
-					? main.get("user_name") : String.valueOf(buyer).trim());
+						? main.get("user_name")
+						: String.valueOf(buyer).trim());
 				accountService.AccountPurchaseSave(tally);
 
 				saleIdByDate.put(saleDate, item.get("sale_id"));
@@ -572,7 +589,7 @@ public class HeadOfficeService {
 		} catch (RuntimeException e) {
 			e.printStackTrace();
 			throw new PersonPurchaseTallyException(
-				"개인구매 관리 반영 중 오류가 발생해 처리가 취소되었습니다. 관리자에게 문의해 주세요.");
+					"개인구매 관리 반영 중 오류가 발생해 처리가 취소되었습니다. 관리자에게 문의해 주세요.");
 		}
 	}
 
@@ -581,15 +598,17 @@ public class HeadOfficeService {
 		Object mappingCnt = main.get("mapping_cnt");
 		if (mappingCnt == null || Integer.parseInt(String.valueOf(mappingCnt)) == 0) {
 			throw new PersonPurchaseTallyException(
-				"해당 거래처에 개인구매 연결이 되어 있지 않습니다. 본사에 개인구매 연결을 요청해 주세요.");
+					"해당 거래처에 개인구매 연결이 되어 있지 않습니다. 본사에 개인구매 연결을 요청해 주세요.");
 		}
 	}
 
 	// 숫자/문자 혼합 값을 long으로 변환 (비어 있으면 0)
 	private long toLong(Object value) {
-		if (value == null) return 0L;
+		if (value == null)
+			return 0L;
 		String text = String.valueOf(value).replace(",", "").trim();
-		if (text.isEmpty()) return 0L;
+		if (text.isEmpty())
+			return 0L;
 		return (long) Double.parseDouble(text);
 	}
 

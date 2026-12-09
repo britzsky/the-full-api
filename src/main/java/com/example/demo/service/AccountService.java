@@ -492,12 +492,44 @@ public class AccountService {
 	}
 
 	// 거래처 -> 출근부 -> 파출직원 정보 저장
+	// 이번 달 이후 명부를 저장하면 사람 정보를 인력 마스터에 저장하고 그 뒤 달 명부에도 같은 값을 반영 (지난달 명부는 지급 당시 값 유지)
+	@Transactional(rollbackFor = Exception.class)
 	public int AccountDispatchMemberSave(Map<String, Object> paramMap) {
 		int iResult = 0;
 		// ✅ 백엔드 저장 직전 연락처/주민번호 포맷을 강제 정규화
 		normalizeDispatchMemberSensitiveFields(paramMap);
 		iResult = accountMapper.AccountDispatchMemberSave(paramMap);
+		String memberId = asText(paramMap.get("member_id"));
+		int ym = dispatchYm(paramMap.get("record_year"), paramMap.get("record_month"));
+		boolean deleted = "Y".equalsIgnoreCase(asText(paramMap.get("del_yn")));
+		if (!deleted && hasText(memberId) && hasText(asText(paramMap.get("name"))) && ym >= currentDispatchYm()) {
+			accountMapper.DispatchPersonMasterSync(paramMap);
+			DispatchRosterSync(memberId, ym);
+		}
 		return iResult;
+	}
+
+	// 인력 마스터의 사람 정보를 기준 연월(yyyymm) 이후 파출명부에 반영
+	public void DispatchRosterSync(String memberId, int fromYm) {
+		Map<String, Object> params = new HashMap<>();
+		params.put("member_id", memberId);
+		params.put("from_ym", fromYm);
+		accountMapper.DispatchRosterSyncFromMaster(params);
+	}
+
+	// 한국 시간 기준 이번 달(yyyymm)
+	public static int currentDispatchYm() {
+		LocalDate now = LocalDate.now(ZoneId.of("Asia/Seoul"));
+		return now.getYear() * 100 + now.getMonthValue();
+	}
+
+	// 명부 연·월 파라미터를 yyyymm으로 변환 (값이 없거나 숫자가 아니면 0)
+	private static int dispatchYm(Object year, Object month) {
+		try {
+			return Integer.parseInt(asText(year)) * 100 + Integer.parseInt(asText(month));
+		} catch (NumberFormatException e) {
+			return 0;
+		}
 	}
 
 	// 거래처 -> 출근부 -> 저장 시 변경이력 기록 (호출부에서 실패를 무시하도록 감싸서 사용)

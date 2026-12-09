@@ -132,6 +132,7 @@ public interface HeadOfficeMapper {
 	int SharedDriveLogSave(Map<String, Object> paramMap);										// 차량 예약 -> 운행일지 등록·수정
 	int SharedCarMileageUpsert(Map<String, Object> paramMap);										// 공유물 예약 -> 운행일지 주행 후 km를 법인차량 관리 기록에 반영
 	int SharedCarImageDelete(Map<String, Object> paramMap);										// 공유물 예약 -> 운행일지에서 바꾼 이전 계기판 사진을 법인차량 사진 기록에서 삭제
+	Map<String, Object> SharedLastDriveKm(Map<String, Object> paramMap);							// 공유물 예약 -> 같은 차량의 이 예약 시작 이전 가장 최근 운행일지 주행 후 km
 	List<Map<String, Object>> SharedResourceList(Map<String, Object> paramMap);					// 공유물 관리 -> 사용 중인 회의실·휴게실 목록 조회
 	int SharedResourceSave(Map<String, Object> paramMap);											// 공유물 관리 -> 회의실·휴게실 한 건 등록·수정·삭제 표시
 	int SharedResourceFutureCount(Map<String, Object> paramMap);										// 공유물 관리 -> 공유물에 남은 오늘 이후 예약 수 조회
