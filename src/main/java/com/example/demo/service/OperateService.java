@@ -1,5 +1,6 @@
 package com.example.demo.service;
 
+import java.util.Objects;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
@@ -38,6 +39,7 @@ import com.example.demo.mapper.OperateMapper;
 public class OperateService {
 
 	OperateMapper operateMapper;
+	private final AccountService dispatchAccountService;
 	HeadOfficeMapper headOfficeMapper;
 	S3FileStorageService fileStorageService;
 	private final RestTemplate restTemplate = new RestTemplate();
@@ -46,8 +48,9 @@ public class OperateService {
 	private String holidayServiceKey;
 
 	public OperateService(OperateMapper operateMapper, HeadOfficeMapper headOfficeMapper,
-			S3FileStorageService fileStorageService) {
+			S3FileStorageService fileStorageService, AccountService dispatchAccountService) {
 		this.operateMapper = operateMapper;
+		this.dispatchAccountService = dispatchAccountService;
 		this.headOfficeMapper = headOfficeMapper;
 		this.fileStorageService = fileStorageService;
 	}
@@ -1667,4 +1670,194 @@ public class OperateService {
 		result.put("images", RecipeImageList(paramMap));
 		return result;
 	}
+
+    // 입력값을 공백이 제거된 문자열로 변환합니다.
+    private String dispatchText(Map<String, Object> row, String key) {
+        return Objects.toString(row.get(key), "").trim();
+    }
+
+    // 공고와 파출정보의 필수 입력값을 확인합니다.
+    private void requireDispatchFields(Map<String, Object> row, String... keys) {
+        for (String key : keys) {
+            if (dispatchText(row, key).isEmpty()) throw new IllegalArgumentException("필수 입력값을 확인해 주세요. " + key);
+        }
+    }
+
+    // 공고사본의 플랫폼별 게시 여부 컬럼 (원본 시트 M~X열 순서)
+    private static final List<String> RECRUITMENT_PLATFORM_KEYS = List.of(
+            "platform_worknet", "platform_saramin", "platform_jobkorea", "platform_albacheonguk",
+            "platform_albamon", "platform_band", "platform_dietitian_helper", "platform_foodnjob",
+            "platform_daangn", "platform_gyocharo", "platform_byeoruk", "platform_etc");
+
+    // 공고사본 목록을 등록 순서대로 조회합니다. (플랫폼별 게시 여부 컬럼 포함)
+    public List<Map<String, Object>> RecruitmentPostList() {
+        return operateMapper.RecruitmentPostList(Map.of());
+    }
+
+    // 공고사본을 저장합니다. 플랫폼별 게시 여부는 1·true·O이면 1, 그 외와 빈값은 0으로 저장합니다.
+    public Object RecruitmentPostSave(Map<String, Object> row) {
+        requireDispatchFields(row, "account_name", "position_type");
+        for (String key : RECRUITMENT_PLATFORM_KEYS) {
+            String value = dispatchText(row, key);
+            row.put(key, "1".equals(value) || "true".equalsIgnoreCase(value) || "O".equalsIgnoreCase(value) ? 1 : 0);
+        }
+        if (row.get("id") == null) operateMapper.RecruitmentPostInsert(row);
+        else if (operateMapper.RecruitmentPostUpdate(row) == 0) throw new IllegalArgumentException("공고를 찾을 수 없습니다.");
+        return row.get("id");
+    }
+
+    // 파출업체 목록을 지역별로 반환합니다.
+    public List<Map<String, Object>> DispatchAgencyList() {
+        return operateMapper.DispatchAgencyList(Map.of());
+    }
+
+    // 업체명을 확인하고 담당 지역과 함께 파출업체 정보를 저장합니다.
+    public Object DispatchAgencySave(Map<String, Object> row) {
+        requireDispatchFields(row, "name");
+        String region = dispatchText(row, "region");
+        row.put("region", region.isEmpty() ? null : region);
+        if (row.get("id") == null) operateMapper.DispatchAgencyInsert(row);
+        else if (operateMapper.DispatchAgencyUpdate(row) == 0) throw new IllegalArgumentException("업체를 찾을 수 없습니다.");
+        return row.get("id");
+    }
+
+    // 파출업체 안 쓰는 사유를 저장합니다. (빈 값이면 사유를 지워 다시 사용 중으로 되돌림)
+    public Object DispatchAgencyUnusedReasonSave(long id, Map<String, Object> row) {
+        String reason = dispatchText(row, "unused_reason");
+        if (reason.length() > 50) throw new IllegalArgumentException("사유는 50자 이내로 입력해 주세요.");
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", id);
+        params.put("unused_reason", reason.isEmpty() ? null : reason);
+        if (operateMapper.DispatchAgencyUnusedReasonUpdate(params) == 0) throw new IllegalArgumentException("업체를 찾을 수 없습니다.");
+        return id;
+    }
+
+    // 파출명부의 이름·연락처·주민번호 조합별 중복 제거 목록 조회 (출근부 파출등록 이름 검색은 연락처를 가리지 않고 전달)
+    public List<Map<String, Object>> DispatchPeopleList(String name, boolean search) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("name", name);
+        if (search) {
+            if (name == null || name.isBlank()) return List.of();
+            params.put("search_only", true);
+        }
+        List<Map<String, Object>> result = operateMapper.DispatchPeopleList(params);
+        if (!search) return result;
+        List<Map<String, Object>> options = new ArrayList<>();
+        for (Map<String, Object> row : result) {
+            Map<String, Object> option = new HashMap<>();
+            for (String key : List.of("member_id", "name", "phone", "position_type", "dispatch_account")) option.put(key, row.get(key));
+            options.add(option);
+        }
+        return options;
+    }
+
+    // 기존 인력의 최근 파출명부 연락처·주민번호·계좌번호 조회
+    public Map<String, Object> DispatchPersonStoredIdentity(String memberId) {
+        return operateMapper.DispatchPersonStoredIdentity(Map.of("member_id", memberId));
+    }
+
+    // 출근부 파출등록 이름칸이 비어 있을 때 보여 줄 이 업장 최근 출근 인력 (보고 있는 달 직전 3달)
+    public List<Map<String, Object>> DispatchRecentPeople(String accountId, int year, int month) {
+        if (accountId == null || accountId.isBlank()) return List.of();
+        java.time.YearMonth target = java.time.YearMonth.of(year, month);
+        java.time.YearMonth from = target.minusMonths(3);
+        java.time.YearMonth to = target.minusMonths(1);
+        Map<String, Object> params = new HashMap<>();
+        params.put("account_id", accountId);
+        params.put("year", year);
+        params.put("month", month);
+        params.put("from_ym", from.getYear() * 100 + from.getMonthValue());
+        params.put("to_ym", to.getYear() * 100 + to.getMonthValue());
+        return operateMapper.DispatchRecentPeople(params);
+    }
+
+    // 선택 인력과 동일한 이름·연락처·주민번호의 거래처별 파출명부 및 근무 이력 조회
+    public List<Map<String, Object>> DispatchPersonHistory(String memberId) { return operateMapper.DispatchPersonHistory(Map.of("member_id", memberId)); }
+
+    @SuppressWarnings("unchecked")
+    // 일괄 저장 요청의 행 목록을 검사하고 복사합니다.
+    private List<Map<String, Object>> dispatchInputRows(Object value) {
+        if (!(value instanceof List<?> list)) throw new IllegalArgumentException("입력 목록을 확인해 주세요.");
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Object entry : list) {
+            if (!(entry instanceof Map)) throw new IllegalArgumentException("입력 행을 확인해 주세요.");
+            result.add(new HashMap<>((Map<String, Object>) entry));
+        }
+        return result;
+    }
+
+    // 기존 식별자를 유지하며 인력 마스터를 저장합니다.
+    private String DispatchPersonSave(Map<String, Object> row) {
+        requireDispatchFields(row, "name");
+        if (row.get("idx") != null) {
+            String existingId = operateMapper.DispatchMemberIdByIdx(row);
+            if (existingId == null) throw new IllegalArgumentException("인력을 찾을 수 없습니다.");
+            row.put("member_id", existingId);
+        }
+        if (dispatchText(row, "member_id").isEmpty()) row.put("member_id", dispatchAccountService.NowDateKey());
+        Map<String, Object> existing = operateMapper.DispatchPersonDetail(row);
+        Map<String, Object> values = new HashMap<>();
+        if (existing != null) values.putAll(existing);
+        values.putAll(row);
+        values.putIfAbsent("salary", 0);
+        values.putIfAbsent("car_yn", "N");
+        values.putIfAbsent("status", "1");
+        values.putIfAbsent("manpower_type", "4");
+        operateMapper.DispatchPersonSave(values);
+        // 인력관리에서 고친 사람 정보를 이번 달 이후 파출명부에 반영 (지난달 명부는 지급 당시 값 유지)
+        dispatchAccountService.DispatchRosterSync(dispatchText(row, "member_id"), AccountService.currentDispatchYm());
+        return dispatchText(row, "member_id");
+    }
+
+    @Transactional
+    // 인력관리에서 입력한 인력을 일괄 저장합니다.
+    public List<String> DispatchPeopleSave(Map<String, Object> body) {
+        List<Map<String, Object>> items = body.containsKey("data") ? dispatchInputRows(body.get("data")) : List.of(body);
+        List<String> ids = new ArrayList<>();
+        for (Map<String, Object> row : items) ids.add(DispatchPersonSave(row));
+        return ids;
+    }
+
+    @Transactional
+    // 인력관리 우클릭 행삭제: 명부에만 있는 인력은 마스터 행을 먼저 만들고 삭제 표시 (파출명부·출근기록은 유지)
+    public void DispatchPersonDelete(String memberId, String userId) {
+        Map<String, Object> person = operateMapper.DispatchPersonDetail(Map.of("member_id", memberId));
+        if (person == null) throw new IllegalArgumentException("인력을 찾을 수 없습니다.");
+        if (person.get("idx") == null) {
+            Map<String, Object> row = new HashMap<>(person);
+            row.put("user_id", userId);
+            DispatchPersonSave(row);
+        }
+        Map<String, Object> params = new HashMap<>();
+        params.put("member_id", memberId);
+        params.put("user_id", userId);
+        operateMapper.DispatchPersonDelete(params);
+    }
+
+    @Transactional
+    // 파출명부에서 동일 거래처·연월·인력의 등록 여부를 확인하고 출근부 파출정보를 저장합니다.
+    public Map<String, Object> DispatchPersonRegistration(Map<String, Object> row) {
+        // 검색으로 고른 기존 인력은 비워 둔 연락처·주민번호·계좌번호를 최근 파출명부 저장값으로 채웁니다.
+        if (!dispatchText(row, "member_id").isEmpty()) {
+            Map<String, Object> stored = operateMapper.DispatchPersonStoredIdentity(row);
+            if (stored != null) {
+                for (String key : List.of("phone", "rrn", "account_number")) {
+                    if (dispatchText(row, key).isEmpty()) row.put(key, stored.get(key));
+                }
+            }
+        }
+        requireDispatchFields(row, "account_id", "record_year", "record_month", "name", "rrn", "account_number");
+        if (!dispatchText(row, "member_id").isEmpty() && operateMapper.DispatchPersonDetail(row) == null) throw new IllegalArgumentException("선택한 인력을 찾을 수 없습니다.");
+        if (dispatchText(row, "member_id").isEmpty()) row.put("member_id", dispatchAccountService.NowDateKey());
+        Map<String, Object> person = operateMapper.DispatchPersonDetail(row);
+        if (person == null || person.get("idx") == null) DispatchPersonSave(row);
+        // 인력 행을 잠가 같은 업장에 대한 동시 등록을 순차 처리합니다.
+        operateMapper.DispatchPersonLock(row);
+        Map<String, Object> existing = operateMapper.DispatchRegistrationExisting(row);
+        if (existing == null) {
+            row.put("del_yn", "N");
+            dispatchAccountService.AccountDispatchMemberSave(row);
+        } else row.put("member_id", existing.get("member_id"));
+        return Map.of("code", 200, "member_id", row.get("member_id"), "already_registered", existing != null);
+    }
 }

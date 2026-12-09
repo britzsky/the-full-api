@@ -1,5 +1,6 @@
 package com.example.demo.controller;
 
+import org.springframework.web.bind.annotation.PutMapping;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -2978,5 +2979,131 @@ public class OperateController {
     public String RecipeBundleGet(@RequestParam Map<String, Object> paramMap) {
         Map<String, Object> result = operateService.RecipeBundleGet(paramMap);
         return new Gson().toJson(result);
+    }
+
+    // 공고사본 목록을 조회합니다.
+    @GetMapping("/Operate/RecruitmentPosts")
+    public Map<String, Object> RecruitmentPostList() {
+        try {
+            return Map.of("code", 200, "list", operateService.RecruitmentPostList());
+        } catch (IllegalArgumentException error) {
+            return Map.of("code", 400, "message", error.getMessage());
+        }
+    }
+
+    // 새 공고사본을 등록합니다.
+    @PostMapping("/Operate/RecruitmentPosts")
+    public Map<String, Object> RecruitmentPostCreate(@RequestBody Map<String, Object> row) {
+        try {
+            row.remove("id");
+            return Map.of("code", 200, "id", operateService.RecruitmentPostSave(row));
+        } catch (IllegalArgumentException error) {
+            return Map.of("code", 400, "message", error.getMessage());
+        }
+    }
+
+    // 선택한 공고사본을 수정합니다.
+    @PutMapping("/Operate/RecruitmentPosts/{id}")
+    public Map<String, Object> RecruitmentPostUpdate(@PathVariable("id") long id, @RequestBody Map<String, Object> row) {
+        try {
+            row.put("id", id);
+            return Map.of("code", 200, "id", operateService.RecruitmentPostSave(row));
+        } catch (IllegalArgumentException error) {
+            return Map.of("code", 400, "message", error.getMessage());
+        }
+    }
+
+    // 지역별 파출업체 목록을 조회합니다.
+    @GetMapping("/Operate/DispatchAgencies")
+    public Map<String, Object> DispatchAgencyList() {
+        try {
+            return Map.of("code", 200, "list", operateService.DispatchAgencyList());
+        } catch (IllegalArgumentException error) {
+            return Map.of("code", 400, "message", error.getMessage());
+        }
+    }
+
+    // 새 파출업체를 등록합니다.
+    @PostMapping("/Operate/DispatchAgencies")
+    public Map<String, Object> DispatchAgencyCreate(@RequestBody Map<String, Object> row) {
+        try {
+            row.remove("id");
+            return Map.of("code", 200, "id", operateService.DispatchAgencySave(row));
+        } catch (IllegalArgumentException error) {
+            return Map.of("code", 400, "message", error.getMessage());
+        }
+    }
+
+    // 파출업체 정보를 수정합니다.
+    @PutMapping("/Operate/DispatchAgencies/{id}")
+    public Map<String, Object> DispatchAgencyUpdate(@PathVariable("id") long id, @RequestBody Map<String, Object> row) {
+        try {
+            row.put("id", id);
+            return Map.of("code", 200, "id", operateService.DispatchAgencySave(row));
+        } catch (IllegalArgumentException error) {
+            return Map.of("code", 400, "message", error.getMessage());
+        }
+    }
+
+    // 우클릭으로 고른 파출업체 안 쓰는 사유를 바로 저장합니다. (빈 값이면 취소)
+    @PutMapping("/Operate/DispatchAgencies/{id}/UnusedReason")
+    public Map<String, Object> DispatchAgencyUnusedReasonUpdate(@PathVariable("id") long id, @RequestBody Map<String, Object> row) {
+        try {
+            return Map.of("code", 200, "id", operateService.DispatchAgencyUnusedReasonSave(id, row));
+        } catch (IllegalArgumentException error) {
+            return Map.of("code", 400, "message", error.getMessage());
+        }
+    }
+
+    // 인력관리 목록을 조회합니다.
+    @GetMapping("/Operate/DispatchPeople")
+    public Map<String, Object> DispatchPeopleList(@RequestParam(value = "name", defaultValue = "") String name) {
+        try {
+            return Map.of("code", 200, "list", operateService.DispatchPeopleList(name, false));
+        } catch (IllegalArgumentException error) {
+            return Map.of("code", 400, "message", error.getMessage());
+        }
+    }
+
+    // 선택한 인력의 파출 이력을 조회합니다.
+    @GetMapping("/Operate/DispatchPeople/{memberId}/History")
+    public Map<String, Object> DispatchPersonHistory(@PathVariable("memberId") String memberId) {
+        try {
+            return Map.of("code", 200, "list", operateService.DispatchPersonHistory(memberId));
+        } catch (IllegalArgumentException error) {
+            return Map.of("code", 400, "message", error.getMessage());
+        }
+    }
+
+    // 인력관리 입력 목록을 저장합니다.
+    @PostMapping("/Operate/DispatchPeople")
+    public Map<String, Object> DispatchPeopleSave(@RequestBody Map<String, Object> body) {
+        try {
+            return Map.of("code", 200, "member_ids", operateService.DispatchPeopleSave(body));
+        } catch (IllegalArgumentException error) {
+            return Map.of("code", 400, "message", error.getMessage());
+        }
+    }
+
+    // 선택한 인력 정보를 수정합니다.
+    @PutMapping("/Operate/DispatchPeople/{memberId}")
+    public Map<String, Object> DispatchPersonUpdate(@PathVariable("memberId") String memberId, @RequestBody Map<String, Object> row) {
+        try {
+            row.put("member_id", memberId);
+            return Map.of("code", 200, "member_ids", operateService.DispatchPeopleSave(row));
+        } catch (IllegalArgumentException error) {
+            return Map.of("code", 400, "message", error.getMessage());
+        }
+    }
+
+    // 인력관리 우클릭 행삭제 (인력 마스터 삭제 표시만, 파출명부·출근기록은 유지)
+    @PutMapping("/Operate/DispatchPeople/{memberId}/Delete")
+    public Map<String, Object> DispatchPersonDelete(@PathVariable("memberId") String memberId, @RequestBody Map<String, Object> body) {
+        try {
+            operateService.DispatchPersonDelete(memberId, String.valueOf(body.getOrDefault("user_id", "")));
+            return Map.of("code", 200);
+        } catch (IllegalArgumentException error) {
+            return Map.of("code", 400, "message", error.getMessage());
+        }
     }
 }

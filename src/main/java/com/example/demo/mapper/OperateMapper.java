@@ -172,4 +172,38 @@ public interface OperateMapper {
 	int RecipeImageInsert(Map<String, Object> paramMap);											// 이미지 메타정보 등록
 	int RecipeImageSetPrimary(Map<String, Object> paramMap);										// 대표 이미지 지정
 	int RecipeImageDelete(Map<String, Object> paramMap);											// 이미지 삭제
+
+    // 기존 인력 순번에 연결된 인력 식별자를 조회합니다.
+    String DispatchMemberIdByIdx(Map<String, Object> row);
+    // 같은 인력의 동시 파출 등록을 순차 처리하도록 잠급니다.
+    String DispatchPersonLock(Map<String, Object> row);
+    // 공고사본을 등록 순서대로 조회합니다.
+    List<Map<String, Object>> RecruitmentPostList(Map<String, Object> params);
+    // 공고사본과 플랫폼별 게시 여부(0/1)를 신규 등록합니다.
+    int RecruitmentPostInsert(Map<String, Object> row);
+    // 선택한 공고사본의 모집 조건·일정·플랫폼별 게시 여부를 수정합니다.
+    int RecruitmentPostUpdate(Map<String, Object> row);
+    // 파출업체의 연락처와 공급 조건을 조회합니다.
+    List<Map<String, Object>> DispatchAgencyList(Map<String, Object> params);
+    // 파출업체의 기본 정보를 신규 등록합니다.
+    int DispatchAgencyInsert(Map<String, Object> row);
+    // 파출업체 연락처와 인력 공급 조건을 수정합니다.
+    int DispatchAgencyUpdate(Map<String, Object> row);
+    // 파출업체 안 쓰는 사유(폐업·전화안받음 등)를 저장하거나 비웁니다.
+    int DispatchAgencyUnusedReasonUpdate(Map<String, Object> row);
+    // 인력 마스터와 파출명부의 인력을 통합 조회합니다.
+    List<Map<String, Object>> DispatchPeopleList(Map<String, Object> params);
+    // 인력의 업장별 명부 등록과 근무 이력을 조회합니다.
+    List<Map<String, Object>> DispatchPersonHistory(Map<String, Object> params);
+    // 인력 식별자로 등록 정보를 조회합니다.
+    Map<String, Object> DispatchPersonDetail(Map<String, Object> params);
+    // 인력의 최근 파출명부에서 연락처·주민번호·계좌번호를 조회합니다.
+    Map<String, Object> DispatchPersonStoredIdentity(Map<String, Object> params);
+    List<Map<String, Object>> DispatchRecentPeople(Map<String, Object> params);					// 출근부 파출등록: 이 업장 최근 3달 출근 인력
+    // 기존 식별자를 유지하며 인력 마스터를 저장합니다.
+    int DispatchPersonSave(Map<String, Object> row);
+    // 인력관리 행삭제 시 인력 마스터에 삭제 표시를 남깁니다.
+    int DispatchPersonDelete(Map<String, Object> row);
+    // 동일 업장과 연월에 이미 등록된 파출 인력을 조회합니다.
+    Map<String, Object> DispatchRegistrationExisting(Map<String, Object> row);
 }

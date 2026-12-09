@@ -175,6 +175,16 @@ public class HeadOfficeController {
 
 	/*
 	 * part		: 본사
+	 * method 	: SharedLastDriveKm
+	 * comment 	: 본사 관리 -> 공유물 예약 운행일지 직전 km 조회 (car_number, start_dt, reservation_id)
+	 */
+	@GetMapping("HeadOffice/SharedLastDriveKm")
+	public String SharedLastDriveKm(@RequestParam Map<String, Object> paramMap) {
+		return new Gson().toJson(headOfficeService.SharedLastDriveKm(paramMap));
+	}
+
+	/*
+	 * part		: 본사
 	 * method 	: SharedReservationSave
 	 * comment 	: 본사 관리 -> 공유물 예약 등록·수정·삭제(del_yn=Y)·운행일지 저장
 	 */

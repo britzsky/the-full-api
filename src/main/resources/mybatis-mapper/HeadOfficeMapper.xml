@@ -158,6 +158,22 @@
         ORDER BY r.start_dt
     </select>
 
+    <!-- 공유물 예약 -> 운행일지 직전 km: 같은 차량에서 이 예약 시작 이전에 시작한 운행 중 가장 늦은 것의 주행 후 km
+         (같은 날 여러 번 운행도 시각 순으로 구분, 저장 전 자기 예약은 제외) -->
+    <select id="SharedLastDriveKm" parameterType="map" resultType="hashmap">
+        SELECT d.after_km, DATE_FORMAT(r.start_dt, '%Y-%m-%d') AS trip_dt
+        FROM tb_headoffice_shared_reservation r
+        INNER JOIN tb_headoffice_vehicle_drive_log d ON d.reservation_id = r.reservation_id
+        WHERE r.del_yn = 'N'
+          AND r.resource_type = 'CAR'
+          AND r.resource_key = #{car_number}
+          AND r.reservation_id <![CDATA[<>]]> IFNULL(#{reservation_id}, 0)
+          AND r.start_dt <![CDATA[<]]> #{start_dt}
+          AND d.after_km IS NOT NULL
+        ORDER BY r.start_dt DESC, r.reservation_id DESC
+        LIMIT 1
+    </select>
+
     <!-- 공유물 예약: 같은 공유물에서 사용 시간이 겹치는 다른 예약 1건 (끝 시각 = 다음 시작 시각은 겹침 아님) -->
     <select id="SharedReservationOverlap" parameterType="map" resultType="hashmap">
         SELECT DATE_FORMAT(start_dt, '%Y-%m-%d %H:%i') AS start_dt,
@@ -222,7 +238,7 @@
             before_image = VALUES(before_image), after_image = VALUES(after_image)
     </insert>
 
-    <!-- 운행일지의 주행 후 km를 법인차량 관리 그날 기록에 반영 (기록이 있으면 km만, 더 큰 값 유지) -->
+    <!-- 운행일지의 주행 후 km를 법인차량 관리 그날 기록에 반영 (기록이 있으면 km만, 마지막 저장값으로 덮어씀) -->
     <!-- 상태 메모: 새 기록은 '1. 키로수 입력(공유물 예약)', 기존 메모가 있으면 다음 번호 줄로 한 번만 덧붙임 -->
     <insert id="SharedCarMileageUpsert" parameterType="map">
         INSERT INTO tb_thefull_car_management (car_number, service_dt, car_name, mileage, exterior_note, user_id, update_dt)
@@ -240,7 +256,7 @@
                         - CHAR_LENGTH(REPLACE(tb_thefull_car_management.exterior_note, CHAR(10), '')) + 2,
                     '. 키로수 입력(공유물 예약)'), 255)
             END,
-            mileage = GREATEST(IFNULL(tb_thefull_car_management.mileage, 0), VALUES(mileage)),
+            mileage = VALUES(mileage),
             user_id = VALUES(user_id),
             update_dt = VALUES(update_dt)
     </insert>
@@ -3295,7 +3311,7 @@
 			   		WHEN department = 9
 			   			THEN '기획팀'
 			   		WHEN department = 10
-			   			THEN '콘텐츠기획팀'
+			   			THEN '콘텐츠전략팀'
 			   		END AS dept_name
 	 	FROM tb_user
 		WHERE del_yn = 'N'
@@ -3971,7 +3987,7 @@
 		           WHEN 6 THEN '개발팀'
 		           WHEN 8 THEN '급식사업부'
 		           WHEN 9 THEN '기획팀'
-		           WHEN 10 THEN '콘텐츠기획팀'
+		           WHEN 10 THEN '콘텐츠전략팀'
 		           ELSE '기타'
 		       END AS dept_name
 		FROM tb_user u
@@ -4058,7 +4074,7 @@
 		        WHEN 6 THEN '개발팀'
 		        WHEN 8 THEN '급식사업부'
 		        WHEN 9 THEN '기획팀'
-		        WHEN 10 THEN '콘텐츠기획팀'
+		        WHEN 10 THEN '콘텐츠전략팀'
 		        ELSE '기타'
 		    END                                            AS dept_name,
 		    e.doc_type,

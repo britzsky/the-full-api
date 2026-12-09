@@ -1,5 +1,6 @@
 package com.example.demo.controller;
 
+import com.example.demo.service.OperateService;
 import java.io.File;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -56,6 +57,8 @@ public class AccountController {
 	private final OcrController ocrController;
 
 	private final AccountService accountService;
+	@Autowired
+	private OperateService operateService;
 	private final HeadOfficeService headOfficeService;
 	private GeocodingService geocodingService;
 	@Autowired
@@ -3919,9 +3922,6 @@ public class AccountController {
 		return obj.toString();
 	}
 
-	// ===================== 출, 퇴근 기록 =====================
-	// 웹(the_full) 전용 API. 거리 오차 계산은 클라이언트(웹)에서 수행하고, 서버는 그 값을 저장하면서
-	// 등록기기(tb_member_device) 승인 여부만 추가로 검증한다.
 	/*
 	 * part    : 현장
 	 * method  : PurchaseBuyerList
@@ -3967,6 +3967,9 @@ public class AccountController {
 		return obj.toString();
 	}
 
+	// ===================== 출, 퇴근 기록 =====================
+	// 웹(the_full) 전용 API. 거리 오차 계산은 클라이언트(웹)에서 수행하고, 서버는 그 값을 저장하면서
+	// 등록기기(tb_member_device) 승인 여부만 추가로 검증한다.
 	// 식별 기준은 user_id(로그인 계정)가 아니라 account_id + user_name(이름) 이다.
 	// ✅ phone_last4(휴대폰 뒷자리 4자리): 같은 사업장에 동명이인이 있을 때 구분하기 위해 추가.
 	//    모바일앱(thefull-m)은 이 값을 안 보낼 수 있으므로, 비어 있으면 ""로 채워서 저장한다
@@ -4535,4 +4538,42 @@ public class AccountController {
 		}
 		return obj.toString();
 	}
+
+    // 출근부 파출정보에서 이름으로 인력을 검색합니다.
+    @GetMapping("/Account/DispatchPersonSearch")
+    public Map<String, Object> DispatchPersonSearch(@RequestParam(value = "name", defaultValue = "") String name) {
+        try {
+            return Map.of("code", 200, "list", operateService.DispatchPeopleList(name, true));
+        } catch (IllegalArgumentException error) {
+            return Map.of("code", 400, "message", error.getMessage());
+        }
+    }
+
+    // 출근부 파출 등록창 이름칸이 비어 있을 때 이 업장 최근 3달 출근 인력을 조회합니다.
+    @GetMapping("/Account/DispatchRecentPeople")
+    public Map<String, Object> DispatchRecentPeople(@RequestParam("account_id") String accountId,
+            @RequestParam("year") int year, @RequestParam("month") int month) {
+        try {
+            return Map.of("code", 200, "list", operateService.DispatchRecentPeople(accountId, year, month));
+        } catch (RuntimeException error) {
+            return Map.of("code", 400, "message", "최근 인력을 불러오지 못했습니다.");
+        }
+    }
+
+    // 출근부 파출 등록창에서 고른 기존 인력의 연락처·주민번호·계좌번호를 조회합니다.
+    @GetMapping("/Account/DispatchPersonStoredIdentity")
+    public Map<String, Object> DispatchPersonStoredIdentity(@RequestParam("member_id") String memberId) {
+        Map<String, Object> row = operateService.DispatchPersonStoredIdentity(memberId);
+        return Map.of("code", 200, "data", row == null ? Map.of() : row);
+    }
+
+    // 출근부 파출정보에 기존 또는 신규 인력을 등록합니다.
+    @PostMapping("/Account/DispatchPersonRegistration")
+    public Map<String, Object> DispatchPersonRegistration(@RequestBody Map<String, Object> row) {
+        try {
+            return operateService.DispatchPersonRegistration(row);
+        } catch (IllegalArgumentException error) {
+            return Map.of("code", 400, "message", error.getMessage());
+        }
+    }
 }

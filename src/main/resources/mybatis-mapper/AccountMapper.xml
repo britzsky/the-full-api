@@ -984,18 +984,46 @@
 		VALUES
 		(#{account_id}, #{member_id}, #{name}, #{phone}, #{rrn}, #{account_number}, #{note}, #{del_yn}, #{dispatch_account}, #{record_year}, #{record_month}, NULLIF(#{position_type}, ''))
 		ON DUPLICATE KEY UPDATE
-		name = #{name},
-		phone = #{phone},
-		rrn = #{rrn},
-		account_number = #{account_number},
-		note = #{note},
-		del_yn = #{del_yn},
-		dispatch_account = #{dispatch_account},
-		record_year = #{record_year}, 
-		record_month = #{record_month},
+		<!-- 기존 행은 요청에 들어온 칸만 수정 (화면마다 보내는 칸이 달라 안 보낸 비고·직책·파출업체가 비워지지 않게 함) -->
+		<if test="_parameter.containsKey('name')">name = #{name},</if>
+		<if test="_parameter.containsKey('phone')">phone = #{phone},</if>
+		<if test="_parameter.containsKey('rrn')">rrn = #{rrn},</if>
+		<if test="_parameter.containsKey('account_number')">account_number = #{account_number},</if>
+		<if test="_parameter.containsKey('note')">note = #{note},</if>
+		<if test="_parameter.containsKey('dispatch_account')">dispatch_account = #{dispatch_account},</if>
 		<!-- 직책 미지정(빈 문자열)으로 넘어온 기존 파출 인원은 NULL로 저장 -->
-		position_type = NULLIF(#{position_type}, '')
+		<if test="_parameter.containsKey('position_type')">position_type = NULLIF(#{position_type}, ''),</if>
+		del_yn = #{del_yn}
 	</insert>
+
+	<!-- 출근부 파출정보의 사람 정보(이름·연락처·주민번호·계좌·파출업체)를 인력 마스터에 저장 -->
+	<!-- 마스터가 없으면 인력관리 기본값(급여 0, 차량 N, 상태 1, 인력구분 4)으로 만들고, 있으면 빈 값이 아닌 칸만 덮어씀 -->
+	<insert id="DispatchPersonMasterSync" parameterType="map">
+		INSERT INTO tb_account_field_person_master_table
+		(member_id, name, phone, rrn, account_number, dispatch_account, position_type, salary, car_yn, status, manpower_type, reg_dt, mod_dt)
+		VALUES
+		(#{member_id}, #{name}, NULLIF(#{phone}, ''), NULLIF(#{rrn}, ''), NULLIF(#{account_number}, ''), NULLIF(#{dispatch_account}, ''), NULLIF(#{position_type}, ''), 0, 'N', 1, 4, CURRENT_DATE, CURRENT_DATE)
+		ON DUPLICATE KEY UPDATE
+		name = IFNULL(NULLIF(VALUES(name), ''), name),
+		phone = IFNULL(VALUES(phone), phone),
+		rrn = IFNULL(VALUES(rrn), rrn),
+		account_number = IFNULL(VALUES(account_number), account_number),
+		dispatch_account = IFNULL(VALUES(dispatch_account), dispatch_account),
+		mod_dt = CURRENT_DATE
+	</insert>
+
+	<!-- 인력 마스터의 사람 정보를 기준 연월(yyyymm) 이후 파출명부에 반영 (지난달 명부는 지급 당시 값 유지, 마스터 빈 칸은 명부 값 유지) -->
+	<update id="DispatchRosterSyncFromMaster" parameterType="map">
+		UPDATE tb_account_members_dispatch D
+		JOIN tb_account_field_person_master_table P ON P.member_id = D.member_id
+		SET D.name = P.name,
+		    D.phone = COALESCE(NULLIF(P.phone, ''), D.phone),
+		    D.rrn = COALESCE(NULLIF(P.rrn, ''), D.rrn),
+		    D.account_number = COALESCE(NULLIF(P.account_number, ''), D.account_number),
+		    D.dispatch_account = COALESCE(NULLIF(LEFT(P.dispatch_account, 100), ''), D.dispatch_account)
+		WHERE D.member_id = #{member_id}
+		AND <![CDATA[ D.record_year * 100 + D.record_month >= #{from_ym} ]]>
+	</update>
 	
 	<select id="AccountPropertiesList" parameterType="map" resultType="hashmap">
 		SELECT *
