@@ -4863,6 +4863,48 @@
 	</insert>
 
 	<!-- ══════════════════════════════════════════════════════════════════
+	     현장 -> 구입 업장관리 -> 구매 체크 담당자 후보(운영팀 전체)와 지정 여부(buyer_yn)
+	     전자결재 관리에서도 로그인 사용자의 FP 구매여부 저장 가능 여부 판단에 사용
+	══════════════════════════════════════════════════════════════════ -->
+	<select id="PurchaseBuyerList" parameterType="map" resultType="hashmap">
+		SELECT
+		  u.user_id,
+		  u.user_name,
+		  CASE u.position
+		    WHEN 0 THEN '대표'
+		    WHEN 1 THEN '팀장'
+		    WHEN 2 THEN '파트장'
+		    WHEN 3 THEN '매니저'
+		    ELSE '사원'
+		  END AS position_name,
+		  IF(b.user_id IS NULL, 'N', 'Y') AS buyer_yn
+		FROM tb_user u
+		LEFT JOIN tb_account_purchase_buyer b
+		       ON b.user_id = u.user_id
+		WHERE u.department = 5
+		  AND IFNULL(u.del_yn, 'N') = 'N'
+		ORDER BY u.position ASC, u.user_name ASC
+	</select>
+
+	<!-- 현장 -> 구입 업장관리 -> 구매 체크 담당자 전체 삭제 (재등록 전 초기화) -->
+	<delete id="PurchaseBuyerDelete" parameterType="map">
+		DELETE FROM tb_account_purchase_buyer
+	</delete>
+
+	<!-- 현장 -> 구입 업장관리 -> 구매 체크 담당자 단건 저장 -->
+	<insert id="PurchaseBuyerSave" parameterType="map">
+		INSERT INTO tb_account_purchase_buyer (
+		  user_id,
+		  reg_user_id,
+		  reg_dt
+		) VALUES (
+		  #{user_id},
+		  #{reg_user_id},
+		  DATE_FORMAT(CONVERT_TZ(NOW(), '+00:00', '+09:00'), '%Y-%m-%d %H:%i:%s')
+		)
+	</insert>
+
+	<!-- ══════════════════════════════════════════════════════════════════
 	     출, 퇴근 기록
 	     ✅ DB 서버가 UTC 기준이므로 다른 테이블들처럼 CONVERT_TZ(NOW(), '+00:00', '+09:00')로 KST 변환해서 저장.
 	══════════════════════════════════════════════════════════════════ -->

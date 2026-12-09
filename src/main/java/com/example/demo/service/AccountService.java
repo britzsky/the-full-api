@@ -2011,6 +2011,26 @@ public class AccountService {
 		return count;
 	}
 
+	// 현장 -> 구입 업장관리 -> 구매 체크 담당자 후보(운영팀)와 지정 여부
+	public List<Map<String, Object>> PurchaseBuyerList(Map<String, Object> paramMap) {
+		return accountMapper.PurchaseBuyerList(paramMap);
+	}
+
+	// 현장 -> 구입 업장관리 -> 구매 체크 담당자 저장 (전체 삭제 후 체크된 사용자 재등록)
+	@Transactional
+	public int PurchaseBuyerSave(List<String> buyerUserIds, String regUserId) {
+		accountMapper.PurchaseBuyerDelete(new HashMap<>());
+
+		int count = 0;
+		for (String buyerUserId : new java.util.LinkedHashSet<>(buyerUserIds)) {
+			Map<String, Object> row = new HashMap<>();
+			row.put("user_id", buyerUserId);
+			row.put("reg_user_id", regUserId);
+			count += accountMapper.PurchaseBuyerSave(row);
+		}
+		return count;
+	}
+
 	// ===================== 출, 퇴근 기록 =====================
 
 	// 출, 퇴근 기록 -> 사업장 기준 좌표 조회

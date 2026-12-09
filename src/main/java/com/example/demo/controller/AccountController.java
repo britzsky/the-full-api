@@ -3922,6 +3922,51 @@ public class AccountController {
 	// ===================== 출, 퇴근 기록 =====================
 	// 웹(the_full) 전용 API. 거리 오차 계산은 클라이언트(웹)에서 수행하고, 서버는 그 값을 저장하면서
 	// 등록기기(tb_member_device) 승인 여부만 추가로 검증한다.
+	/*
+	 * part    : 현장
+	 * method  : PurchaseBuyerList
+	 * comment : 현장 -> 구입 업장관리 -> 구매 체크 담당자 후보(운영팀)와 지정 여부(buyer_yn)
+	 *           전자결재 관리 FP 구매여부 저장 권한 판단에도 사용
+	 */
+	@GetMapping("/Account/PurchaseBuyerList")
+	public String PurchaseBuyerList(@RequestParam Map<String, Object> paramMap) {
+		List<Map<String, Object>> list = accountService.PurchaseBuyerList(paramMap);
+		return new Gson().toJson(list != null ? list : new ArrayList<>());
+	}
+
+	/*
+	 * part    : 현장
+	 * method  : PurchaseBuyerSave
+	 * comment : 현장 -> 구입 업장관리 -> 구매 체크 담당자 저장 (전체 삭제 후 재등록)
+	 *           요청: { reg_user_id, user_ids: ["sh9", ...] }
+	 */
+	@SuppressWarnings("unchecked")
+	@PostMapping("/Account/PurchaseBuyerSave")
+	public String PurchaseBuyerSave(@RequestBody Map<String, Object> payload) {
+		JsonObject obj = new JsonObject();
+		try {
+			List<String> userIds = new ArrayList<>();
+			Object rawList = payload.get("user_ids");
+			if (rawList instanceof List) {
+				for (Object id : (List<Object>) rawList) {
+					String userId = id == null ? "" : id.toString().trim();
+					if (!userId.isEmpty())
+						userIds.add(userId);
+				}
+			}
+			String regUserId = payload.getOrDefault("reg_user_id", "").toString().trim();
+
+			accountService.PurchaseBuyerSave(userIds, regUserId);
+
+			obj.addProperty("code", 200);
+			obj.addProperty("message", "저장되었습니다.");
+		} catch (Exception e) {
+			obj.addProperty("code", 500);
+			obj.addProperty("message", "저장 중 오류: " + e.getMessage());
+		}
+		return obj.toString();
+	}
+
 	// 식별 기준은 user_id(로그인 계정)가 아니라 account_id + user_name(이름) 이다.
 	// ✅ phone_last4(휴대폰 뒷자리 4자리): 같은 사업장에 동명이인이 있을 때 구분하기 위해 추가.
 	//    모바일앱(thefull-m)은 이 값을 안 보낼 수 있으므로, 비어 있으면 ""로 채워서 저장한다
