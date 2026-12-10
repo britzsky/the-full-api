@@ -83,12 +83,15 @@ public class UserController {
 
 		if ("ceo".equals(userId)) {
 			obj.addProperty("position_name", "CEO");
-		} else if ("britzsky".equals(userId) || "hh2".equals(userId) || "mh2".equals(userId) || "bh4".equals(userId)
-				|| "yh2".equals(userId) || "hh1".equals(userId) || "hj9".equals(userId)
-				|| "iy1".equals(userId) || "sy8".equals(userId) || "mh3".equals(userId)) {
+		} else if (position == 4) {
+			// 실장(직책 4) 표시명
+			obj.addProperty("position_name", "Director");
+		} else if (position == 1) {
+			// 팀장(직책 1) 표시명
 			obj.addProperty("position_name", "Team Leader");
-//		} else if ("sy7".equals(userId)) {
-//			obj.addProperty("position_name", "Part Leader");
+		} else if (position == 2) {
+			// 파트장(직책 2) 표시명
+			obj.addProperty("position_name", "Part Leader");
 		} else if (position == 8) {
 			obj.addProperty("position_name", "Dietitian");
 		} else {

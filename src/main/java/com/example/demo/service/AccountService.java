@@ -3,6 +3,7 @@ package com.example.demo.service;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.io.Writer;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -75,6 +76,8 @@ public class AccountService {
 	private static final String WELSTORY_SYNC_USER_ID = "SYSTEM";
 	// 웰스토리 REST 호출 전용 RestTemplate (프로젝트 내 다른 외부 API 연동도 필드로 각자 생성하는 방식과 동일)
 	private final RestTemplate restTemplate = new RestTemplate();
+	// 입고일 조회와 분류 확인 API에서 공유하는 웰스토리 지정 품목 조회기
+	private final WelstoryReceiptClassLookup welstoryReceiptClassLookup = new WelstoryReceiptClassLookup();
 	// guid(19자리 거래식별자) 뒤에 붙는 2자리 seq 채번용 카운터.
 	// 같은 밀리초에 여러 번 호출돼도 guid가 중복되지 않도록 함(가이드 스펙: 거래마다 고유해야 함)
 	private final AtomicInteger welstoryGuidSeq = new AtomicInteger(0);
@@ -1083,12 +1086,18 @@ public class AccountService {
 		return iResult;
 	}
 
-	// 현장 -> 집계표 -> 매입집계 상세 저장 (저장 뒤 원가 사본 _cost도 같이 맞춘다)
+	// 회계·집계표의 매입 상세 저장과 원가 상세 동기화
 	@Transactional(rollbackFor = Exception.class)
 	public int AccountPurchaseDetailSave(Map<String, Object> paramMap) {
 		int iResult = 0;
+		Map<String, Object> main = "api".equals(paramMap.get("amount_basis")) || asText(paramMap.get("sale_id")).isEmpty()
+				? null : accountMapper.AccountPurchaseTallyTotalBySaleId(paramMap);
+		boolean wholesale = isWholesaleWelstory(main);
+		// 원가 금액 변경 여부를 비교하기 위한 저장 전 판가·원가 상세 조회
+		Map<String, Object> oldSale = wholesale ? accountMapper.WelstorySaleDetailGet(paramMap) : null;
+		Map<String, Object> oldCost = oldSale == null ? null : accountMapper.CostDetailGet(paramMap);
 		iResult = accountMapper.AccountPurchaseDetailSave(paramMap);
-		costSyncAfterDetailWrite(paramMap);
+		costSyncAfterDetailWrite(paramMap, main, wholesale, oldSale, oldCost);
 		if (iResult > 0) {
 			try {
 				// detail paramMap에 total/saleDate가 없을 수 있으므로 DB에서 조회해 보완
@@ -1114,6 +1123,7 @@ public class AccountService {
 	}
 
 	// 회계 -> 거래처 자료 입력 삭제
+	@Transactional(rollbackFor = Exception.class)
 	public int AccountPurchaseTallyDelete(Map<String, Object> paramMap) {
 
 		int result = 0;
@@ -1132,16 +1142,21 @@ public class AccountService {
 		return result;
 	}
 
-	// 회계 -> 거래처 자료 입력 상세 삭제 (원가 사본 detail도 삭제하고, 이익률 대상이면 판가 master 합계를 다시 맞춘다)
+	// 회계 거래처 자료의 판가·원가 상세 삭제와 이익률 적용 합계 재계산
 	@Transactional(rollbackFor = Exception.class)
 	public int AccountPurchaseTallyDetailDelete(Map<String, Object> paramMap) {
 		int iResult = accountMapper.AccountPurchaseTallyDetailDelete(paramMap);
 		accountMapper.CostDetailDeleteOne(paramMap);
 		Map<String, Object> main = accountMapper.AccountPurchaseTallyTotalBySaleId(paramMap);
-		if (main != null && isMarginTarget(main.get("type"), main.get("saleDate")))
+		if (isWholesaleWelstory(main)) {
+			if (iResult > 0) {
+				rebuildWelstoryDetailTotals(asText(paramMap.get("sale_id")));
+			}
+		} else if (main != null && isMarginTarget(main.get("type"), main.get("saleDate"))) {
 			refreshMainSaleMaster(String.valueOf(paramMap.get("sale_id")),
 					marginRate(String.valueOf(main.get("account_id")), main.get("type"),
 							toLocalDate(main.get("saleDate"))));
+		}
 		return iResult;
 	}
 
@@ -1162,6 +1177,8 @@ public class AccountService {
 	private static final java.util.Set<String> MARGIN_TYPES = java.util.Set.of("1", "2", "3", "4", "1042");
 	// 이익률 등록이 없을 때 쓰는 기본 이익률(%)
 	private static final java.math.BigDecimal DEFAULT_MARGIN_RATE = java.math.BigDecimal.valueOf(20);
+	// 2026년 11월 이후 도소매 웰스토리 매입의 기본 이익률(%)
+	private static final BigDecimal WHOLESALE_WELSTORY_MARGIN_RATE = BigDecimal.valueOf(35);
 
 	// 매입 type·입고일이 이익률 대상인지 판단하는 함수
 	private boolean isMarginTarget(Object type, Object saleDate) {
@@ -1189,15 +1206,76 @@ public class AccountService {
 		}
 	}
 
-	// 거래처·공급사·입고 연월의 이익률(%)을 조회하는 함수. 웰스토리 1~4는 type 1로 관리하고, 등록이 없으면 20%
+	// 실제 매입 타입과 거래처 유형에 따른 월별 기본 이익률 조회
 	public java.math.BigDecimal marginRate(String accountId, Object type, LocalDate saleDate) {
+		Map<String, Object> param = marginRateParams(accountId, type, saleDate);
+		return baseMarginRate(accountMapper.MarginRateGet(param), isWholesaleWelstory(type, saleDate, param));
+	}
+
+	// 입고일 기준 연월과 공급사 공통 요율 조회 키 구성
+	private Map<String, Object> marginRateParams(String accountId, Object type, LocalDate saleDate) {
 		Map<String, Object> param = new HashMap<>();
 		param.put("account_id", accountId);
 		param.put("margin_type", "1042".equals(String.valueOf(type).trim()) ? 1042 : 1);
 		param.put("rate_year", String.valueOf(saleDate.getYear()));
 		param.put("rate_month", String.format("%02d", saleDate.getMonthValue()));
-		java.math.BigDecimal rate = accountMapper.MarginRateGet(param);
-		return rate == null ? DEFAULT_MARGIN_RATE : rate;
+		return param;
+	}
+
+	// 공급사 요율 조회용 타입으로 묶기 전의 실제 매입 타입 및 거래처 유형 확인
+	private boolean isWholesaleWelstory(Object type, LocalDate saleDate, Map<String, Object> param) {
+		return "1".equals(String.valueOf(type).trim()) && saleDate != null && !saleDate.isBefore(MARGIN_START_DATE)
+				&& Integer.valueOf(2).equals(accountMapper.PurchaseMarginAccountTypeGet(param));
+	}
+
+	// 매입 마스터의 실제 타입·입고일 기준 도소매 웰스토리 적용 대상 확인
+	private boolean isWholesaleWelstory(Map<String, Object> main) {
+		return main != null && isWholesaleWelstory(main.get("type"), toLocalDate(main.get("saleDate")), main);
+	}
+
+	// 등록 요율 우선, 미등록 시 도소매 웰스토리 35%·그 외 20% 적용
+	private BigDecimal baseMarginRate(BigDecimal registeredRate, boolean wholesaleWelstory) {
+		if (registeredRate != null)
+			return registeredRate;
+		return wholesaleWelstory ? WHOLESALE_WELSTORY_MARGIN_RATE : DEFAULT_MARGIN_RATE;
+	}
+
+	// 입고 연월에 분류별 예외가 등록된 업장만 지정 품목 분류 조회
+	WelstoryMarginPolicy loadWelstoryMarginPolicy(String accountId, LocalDate saleDate,
+			java.util.function.Supplier<Map<String, WelstoryReceiptClassLookup.ItemClass>> lookup) {
+		Map<String, Object> param = marginRateParams(accountId, "1", saleDate);
+		boolean wholesale = isWholesaleWelstory("1", saleDate, param);
+		BigDecimal baseRate = baseMarginRate(accountMapper.MarginRateGet(param), wholesale);
+		Map<WelstoryReceiptClassLookup.ItemClass, BigDecimal> classRates = new HashMap<>();
+		if (wholesale) {
+			for (Map<String, Object> row : accountMapper.WelstoryCategoryMarginList(param)) {
+				classRates.put(new WelstoryReceiptClassLookup.ItemClass(asText(row.get("major_category")),
+						asText(row.get("middle_category"))), (BigDecimal) row.get("margin_rate"));
+			}
+		}
+		return new WelstoryMarginPolicy(wholesale, baseRate, classRates,
+				classRates.isEmpty() ? Map.of() : lookup.get());
+	}
+
+	// 입고 품목에 확정한 공급사 분류와 계산 요율
+	record WelstoryMarginQuote(WelstoryReceiptClassLookup.ItemClass itemClass, BigDecimal rate) {}
+
+	// 입고 연월의 기본·분류 요율과 품목코드별 공급사 분류
+	record WelstoryMarginPolicy(boolean wholesale, BigDecimal baseRate,
+			Map<WelstoryReceiptClassLookup.ItemClass, BigDecimal> classRates,
+			Map<String, WelstoryReceiptClassLookup.ItemClass> itemClasses) {
+		// 중분류 우선 적용과 미등록 중분류의 대분류 요율 상속
+		WelstoryMarginQuote rateFor(String itemCode) {
+			if (classRates.isEmpty())
+				return new WelstoryMarginQuote(new WelstoryReceiptClassLookup.ItemClass("", ""), baseRate);
+			WelstoryReceiptClassLookup.ItemClass itemClass = itemClasses.get(itemCode);
+			// 지정 품목 응답에 분류가 없는 품목은 월별 기본 요율 적용
+			if (itemClass == null)
+				return new WelstoryMarginQuote(new WelstoryReceiptClassLookup.ItemClass("", ""), baseRate);
+			BigDecimal rate = classRates.getOrDefault(itemClass,
+					classRates.getOrDefault(new WelstoryReceiptClassLookup.ItemClass(itemClass.major(), ""), baseRate));
+			return new WelstoryMarginQuote(itemClass, rate);
+		}
 	}
 
 	// 웰스토리 FAQ "이익률 계산법"으로 판가 단가를 구하는 함수: 원가 단가 × (1 + 이익률/100)
@@ -1310,6 +1388,60 @@ public class AccountService {
 		}
 	}
 
+	// 원가 상세의 입력 금액이 같으면 공급사에서 계산해 둔 기존 판가 금액 유지
+	private boolean sameWelstoryCost(Map<String, Object> oldCost, Map<String, Object> cost) {
+		return oldCost != null && asText(oldCost.get("taxType")).equals(asText(cost.get("taxType")))
+				&& welstoryAsLong(oldCost.get("amount")) == welstoryAsLong(cost.get("amount"))
+				&& welstoryAsLong(oldCost.get("tax")) == welstoryAsLong(cost.get("tax"))
+				&& welstoryAsLong(oldCost.get("vat")) == welstoryAsLong(cost.get("vat"));
+	}
+
+	// 도소매 웰스토리에서 입력한 원가 상세만 저장된 요율로 판가 재계산
+	private void syncWelstoryEditedDetails(String saleId, Object itemId, BigDecimal baseRate,
+			Map<String, Object> oldSale, Map<String, Object> oldCost) {
+		Map<String, Object> param = new HashMap<>();
+		param.put("sale_id", saleId);
+		// 원가에 없는 신규 품목과 이번 회계 수정 품목의 반영 범위
+		Set<Integer> copyIds = new HashSet<>(accountMapper.CostDetailMissingItemIds(param));
+		String itemIdText = asText(itemId);
+		Integer editedId = itemIdText.matches("-?\\d+") ? Integer.valueOf(itemIdText) : null;
+		if (editedId != null)
+			copyIds.add(editedId);
+		if (!copyIds.isEmpty()) {
+			for (Integer id : copyIds) {
+				param.put("item_id", id);
+				accountMapper.CostDetailCopyOneFromMain(param);
+				Map<String, Object> cost = accountMapper.CostDetailGet(param);
+				if (cost == null)
+					continue;
+				BigDecimal savedRate = (BigDecimal) cost.get("applied_margin_rate");
+				BigDecimal rate = savedRate == null ? baseRate : savedRate;
+				Map<String, Object> sale = marginSaleDetailFromCost(cost, rate);
+				// 과세 구분과 원가 금액이 같은 수정의 기존 판가 보존
+				boolean keepSale = id.equals(editedId) && oldSale != null && sameWelstoryCost(oldCost, cost);
+				if (keepSale) {
+					for (String field : List.of("qty", "unitPrice", "amount", "vat", "tax"))
+						sale.put(field, oldSale.get(field));
+				}
+				accountMapper.AccountPurchaseDetailSave(sale);
+				// 기존 판가를 보존한 품목은 당시 요율을 알 수 없으므로 판가를 새로 계산한 경우만 적용 요율 기록
+				if (savedRate == null && !keepSale) {
+					Map<String, Object> applied = new HashMap<>(cost);
+					applied.put("margin_rate", rate);
+					accountMapper.WelstoryMarginDetailRatesSave(Map.of("details", List.of(applied)));
+				}
+			}
+		}
+		rebuildWelstoryDetailTotals(saleId);
+	}
+
+	// 동일한 예산 포함 조건의 원가·판가 상세 합계와 마스터 금액 동기화
+	private void rebuildWelstoryDetailTotals(String saleId) {
+		Map<String, Object> param = Map.of("sale_id", saleId, "clear_empty_details", true);
+		accountMapper.WelstoryCostMasterAmountsFromDetails(param);
+		accountMapper.MainMasterAmountsFromDetails(param);
+	}
+
 	// 판가 master 저장 뒤 원가 사본을 맞추는 함수 (매입 저장 경로 전부에서 호출)
 	public void CostSyncAfterMasterWrite(Map<String, Object> paramMap) {
 		String basis = String.valueOf(paramMap.getOrDefault("amount_basis", ""));
@@ -1341,13 +1473,18 @@ public class AccountService {
 			accountMapper.CostAmountsFromSalePrice(param);
 			return;
 		}
+		if (isWholesaleWelstory(main) && accountMapper.MainDetailCount(param) > 0) {
+			syncWelstoryEditedDetails(saleId, null, rate, null, null);
+			return;
+		}
 		// 원가로 입력한 금액: 원가 master는 그대로 두고, 판가 detail·master를 다시 계산한다
 		costSyncDetails(saleId, null, rate);
 		refreshMainSaleMaster(saleId, rate);
 	}
 
-	// 판가 detail 저장 뒤 원가 사본을 맞추는 함수
-	private void costSyncAfterDetailWrite(Map<String, Object> paramMap) {
+	// 매입 상세 저장 뒤 원가 사본 갱신과 대상 거래처의 판가 재계산
+	private void costSyncAfterDetailWrite(Map<String, Object> paramMap, Map<String, Object> main, boolean wholesale,
+			Map<String, Object> oldSale, Map<String, Object> oldCost) {
 		String basis = String.valueOf(paramMap.getOrDefault("amount_basis", ""));
 		String saleId = paramMap.get("sale_id") == null ? "" : String.valueOf(paramMap.get("sale_id")).trim();
 		if ("api".equals(basis) || saleId.isEmpty())
@@ -1355,7 +1492,6 @@ public class AccountService {
 
 		Map<String, Object> param = new HashMap<>();
 		param.put("sale_id", saleId);
-		Map<String, Object> main = accountMapper.AccountPurchaseTallyTotalBySaleId(param);
 		if (main == null || !isMarginTarget(main.get("type"), main.get("saleDate"))) {
 			if (main == null) {
 				// master가 아직 없으면(상세 먼저 저장) 품목만 원가 테이블로 옮기고, 판가 계산은 master 저장 때 한다
@@ -1365,6 +1501,12 @@ public class AccountService {
 				accountMapper.CostDetailDeleteBySaleId(param);
 				accountMapper.CostDetailsCopyFromMain(param);
 			}
+			return;
+		}
+		if (wholesale) {
+			BigDecimal rate = baseMarginRate(accountMapper.MarginRateGet(
+					marginRateParams(asText(main.get("account_id")), main.get("type"), toLocalDate(main.get("saleDate")))), true);
+			syncWelstoryEditedDetails(saleId, paramMap.get("item_id"), rate, oldSale, oldCost);
 			return;
 		}
 		java.math.BigDecimal rate = marginRate(String.valueOf(main.get("account_id")), main.get("type"),
@@ -1402,6 +1544,14 @@ public class AccountService {
 		accountMapper.CostMasterCopyFromMain(param);
 		accountMapper.CostDetailDeleteBySaleId(param);
 		accountMapper.CostDetailsCopyFromMain(param);
+		boolean wholesaleWelstory = Boolean.TRUE.equals(master.get("wholesale_welstory_margin"));
+		// 웰스토리 공급사 품목코드와 계산 당시 분류·요율의 원가 상세 일괄 기록
+		if ("1".equals(asText(master.get("type")))) {
+			for (int start = 0; start < details.size(); start += 250) {
+				List<Map<String, Object>> batch = details.subList(start, Math.min(start + 250, details.size()));
+				accountMapper.WelstoryMarginDetailRatesSave(Map.of("details", batch));
+			}
+		}
 		// 3) 이익률 대상이면 판가 테이블을 판가로 다시 저장
 		if (saleMaster != null) {
 			accountMapper.AccountPurchaseSave(saleMaster);
@@ -1413,6 +1563,9 @@ public class AccountService {
 			if (!budgetExcludedIds.isEmpty())
 				accountMapper.MainMasterAmountsFromDetails(saleMaster);
 		}
+		// 도소매 웰스토리 원가·판가 상세 합계 확정 후 집계표 연동
+		if (wholesaleWelstory)
+			rebuildWelstoryDetailTotals(asText(master.get("sale_id")));
 		// 4) 집계표(판가) → 손익표·예산 반영
 		TallySheetPaymentSave(master);
 	}
@@ -1464,9 +1617,39 @@ public class AccountService {
 		return accountMapper.MarginRateList(paramMap);
 	}
 
-	// 회계 -> 이익률 저장 (거래처·공급사·연월)
-	public int MarginRateSave(Map<String, Object> paramMap) {
-		return accountMapper.MarginRateSave(paramMap);
+	// 분류와 적용 연월을 검증한 월별 기본·분류별 요율의 일괄 저장
+	@Transactional(rollbackFor = Exception.class)
+	public int MarginRateSave(List<Map<String, Object>> rates) {
+		int saved = 0;
+		for (Map<String, Object> row : rates) {
+			Map<String, Object> param = new HashMap<>(row);
+			String major = asText(row.get("major_category"));
+			String middle = asText(row.get("middle_category"));
+			if (major.isEmpty() && !middle.isEmpty())
+				throw new IllegalArgumentException("중분류 요율을 저장하려면 대분류를 함께 입력해 주세요.");
+			if (!major.isEmpty()) {
+				if (!"1".equals(asText(row.get("type"))) || asText(row.get("account_id")).isEmpty()
+						|| !Integer.valueOf(2).equals(accountMapper.PurchaseMarginAccountTypeGet(param)))
+					throw new IllegalArgumentException("분류별 요율은 도소매 웰스토리 거래처만 등록할 수 있습니다.");
+				if (major.length() > 80 || middle.length() > 80 || !asText(row.get("rate_year")).matches("\\d{4}")
+						|| !asText(row.get("rate_month")).matches("0[1-9]|1[0-2]"))
+					throw new IllegalArgumentException("분류명과 적용 연월을 확인해 주세요.");
+				BigDecimal rate;
+				try {
+					rate = new BigDecimal(asText(row.get("margin_rate")));
+				} catch (NumberFormatException e) {
+					throw new IllegalArgumentException("이익률을 숫자로 입력해 주세요.", e);
+				}
+				if (rate.signum() < 0 || rate.compareTo(new BigDecimal("999.99")) > 0
+						|| rate.stripTrailingZeros().scale() > 2)
+					throw new IllegalArgumentException("이익률은 0~999.99 범위에서 소수 둘째 자리까지 입력해 주세요.");
+				param.put("margin_rate", rate);
+			}
+			param.put("major_category", major);
+			param.put("middle_category", middle);
+			saved += accountMapper.MarginRateSave(param);
+		}
+		return saved;
 	}
 
 	// 회계 -> 매입마감 sale_id 기준 기존 결제일자 조회
@@ -2263,7 +2446,13 @@ public class AccountService {
 				// buyer(구매자명) 컬럼에 쓸 payerNm은 payer-receive-detail 응답엔 없고
 				// payer-rep-soldto 응답(soldToRow)에만 있어서 여기서 미리 꺼내 넘겨준다.
 				String payerNm = String.valueOf(soldToRow.get("payerNm"));
-				saved += welstorySyncReceiveDetail(accessToken, soldTo, accountId, payerNm, reqDeliveryDate);
+				// 특정 사업장 조회 오류 발생 시 다음 사업장 수집 계속
+				try {
+					saved += welstorySyncReceiveDetail(accessToken, soldTo,
+							welstoryRepresentativeSoldTo(soldToRow, soldToRows), accountId, payerNm, reqDeliveryDate);
+				} catch (IllegalStateException e) {
+					log.error("[WelstorySync] 사업장 동기화 실패 soldTo={} date={}", soldTo, reqDeliveryDate, e);
+				}
 			}
 		} catch (Exception e) {
 			// 제휴사 1곳이 실패해도(토큰 만료/네트워크 오류 등) 다른 제휴사 처리는 계속되도록 여기서 막는다
@@ -2276,8 +2465,8 @@ public class AccountService {
 	// [사용자 확정] "하루당 한 마스터"로 저장한다: 그날 이 soldTo(=account_id)에 여러 주문(clientOrd)이 있어도
 	// clientOrd별로 쪼개지 않고 전부 하나의 master 1행(tb_account_purchase_tally) 밑에
 	// detail N행(tb_account_purchase_tally_detail, 그날의 전체 품목 라인)으로 저장한다.
-	private int welstorySyncReceiveDetail(String accessToken, String soldTo, String accountId, String payerNm,
-			String reqDeliveryDate) {
+	private int welstorySyncReceiveDetail(String accessToken, String soldTo, String priceSoldTo, String accountId,
+			String payerNm, String reqDeliveryDate) {
 		List<Map<String, Object>> lines = welstoryReceiveDetail(accessToken, soldTo, accountId, reqDeliveryDate);
 		if (lines.isEmpty()) {
 			return 0;
@@ -2325,10 +2514,15 @@ public class AccountService {
 		master.put("note", "웰스토리 API 연동 (soldTo=" + soldTo + ")");
 		master.put("user_id", WELSTORY_SYNC_USER_ID);
 
-		// 이익률 대상(입고일 2026-11-01 이후)이면 품목마다 판가를 따로 계산해 판가 테이블에 넣는다
+		// 입고 연월 요율과 공급사 분류를 이용한 품목별 판가 계산 준비
 		LocalDate saleLocalDate = LocalDate.parse(String.valueOf(master.get("saleDate")));
 		boolean marginTarget = isMarginTarget("1", saleLocalDate);
-		java.math.BigDecimal rate = marginTarget ? marginRate(accountId, "1", saleLocalDate) : null;
+		WelstoryMarginPolicy marginPolicy = marginTarget ? loadWelstoryMarginPolicy(accountId, saleLocalDate,
+				() -> welstoryLookupReceiptClasses(accessToken, priceSoldTo, saleLocalDate,
+						lines.stream().map(line -> asText(line.get("itemCode"))).toList())) : null;
+		BigDecimal rate = marginPolicy == null ? null : marginPolicy.baseRate();
+		if (marginPolicy != null && marginPolicy.wholesale())
+			master.put("wholesale_welstory_margin", true);
 		List<Map<String, Object>> details = new ArrayList<>();
 		List<Map<String, Object>> saleDetails = new ArrayList<>();
 		long saleTotal = 0, saleVat = 0, saleTax = 0, saleTaxFree = 0;
@@ -2355,6 +2549,8 @@ public class AccountService {
 			// -> qty*unitPrice가 항상 amount와 정확히 같아지도록(오차 발생이 원천적으로 불가능하게)
 			// qty=1, unitPrice=amount로 저장한다. 실제 입고수량/단가는 note에 참고용으로 남겨둔다.
 			Map<String, Object> detail = new HashMap<>();
+			String supplierItemCode = asText(line.get("itemCode"));
+			detail.put("supplier_item_code", supplierItemCode);
 			detail.put("item_id", welstoryDailyItemId(clientOrd, line.get("clientOrdItem")));
 			// ID가 겹칠 때 품목 순서를 정하는 원래 키 (DB에는 저장하지 않음)
 			detail.put("src_key", clientOrd + "|" + line.get("clientOrdItem"));
@@ -2375,8 +2571,12 @@ public class AccountService {
 			details.add(detail);
 
 			if (marginTarget) {
+				WelstoryMarginQuote quote = marginPolicy.rateFor(supplierItemCode);
+				detail.put("major_category", quote.itemClass().major());
+				detail.put("middle_category", quote.itemClass().middle());
+				detail.put("margin_rate", quote.rate());
 				// 판가: 원가 단가(unitPrice) × 이익률 → FAQ 반올림 → × 실제 수량(billQty) → 과세면 부가세 10%
-				long saleUnit = marginSaleUnitPrice(welstoryAsLong(line.get("unitPrice")), rate);
+				long saleUnit = marginSaleUnitPrice(welstoryAsLong(line.get("unitPrice")), quote.rate());
 				double billQty = parseQty(line.get("billQty"));
 				long[] sale = marginSaleLine(saleUnit, billQty, taxable);
 				long saleAmount = sale[0] + sale[1];
@@ -2392,7 +2592,6 @@ public class AccountService {
 				saleTaxFree += taxable ? 0 : saleAmount;
 			}
 		}
-
 		master.put("year", saleLocalDate.getYear());
 		master.put("month", saleLocalDate.getMonthValue());
 		Map<String, Object> saleMaster = null;
@@ -2408,6 +2607,69 @@ public class AccountService {
 		self.SupplierPurchaseSaveOneDay(master, details, saleMaster, marginTarget ? saleDetails : null, rate);
 
 		return 1; // 이 soldTo/날짜에 대해 master 1건 저장(=처리 성공)
+	}
+
+	// 같은 단가코드를 쓰는 대표 사업장 확인
+	private String welstoryRepresentativeSoldTo(Map<String, Object> site, List<Map<String, Object>> sites) {
+		String soldTo = asText(site.get("soldTo"));
+		String pricingCode = asText(site.get("pricingCode"));
+		if (pricingCode.isEmpty() || "Y".equals(asText(site.get("repSoldtoYn"))))
+			return soldTo;
+		return sites.stream()
+				.filter(candidate -> pricingCode.equals(asText(candidate.get("pricingCode")))
+						&& "Y".equals(asText(candidate.get("repSoldtoYn"))))
+				.map(candidate -> asText(candidate.get("soldTo")))
+				.filter(code -> !code.isEmpty())
+				.findFirst().orElse(soldTo);
+	}
+
+	// 대표 사업장과 입고일 기준 공급사 분류 조회 및 API 호출 이력 기록
+	private Map<String, WelstoryReceiptClassLookup.ItemClass> welstoryLookupReceiptClasses(String accessToken,
+			String priceSoldTo, LocalDate saleDate, List<String> itemCodes) {
+		return welstoryReceiptClassLookup.load(priceSoldTo, saleDate, itemCodes,
+				(path, header, body) -> welstoryLoggedCall("ITEM_CLASS", path, accessToken, header, body, priceSoldTo));
+	}
+
+	// 요율 등록에 필요한 도소매 웰스토리 지정 품목 분류 확인
+	public List<Map<String, String>> WelstoryMarginItemClassLookup(String soldTo, String deliveryDate,
+			List<String> itemCodes) {
+		LocalDate date = toLocalDate(deliveryDate);
+		if (date == null || itemCodes.isEmpty() || itemCodes.size() > 2000
+				|| itemCodes.stream().map(AccountService::asText).anyMatch(code -> code.isEmpty() || code.length() > 18))
+			throw new IllegalArgumentException("입고일과 품목코드(1~2000개)를 확인해 주세요.");
+		String accountId = accountMapper.AccountIdByWelstorySoldTo(soldTo);
+		if (accountId == null || !isWholesaleWelstory("1", date, Map.of("account_id", accountId)))
+			throw new IllegalArgumentException("2026년 11월 이후 도소매 웰스토리 사업장만 분류를 조회할 수 있습니다.");
+
+		// 웰스토리 제휴사별 사업장 목록으로 요청 사업장의 조회 계정 확인
+		for (String[] client : List.of(new String[]{welstoryClient1Id, welstoryClient1Secret},
+				new String[]{welstoryClient2Id, welstoryClient2Secret})) {
+			if (asText(client[0]).isEmpty() || asText(client[1]).isEmpty())
+				continue;
+			String token = welstoryIssueToken(client[0], client[1]);
+			List<Map<String, Object>> sites;
+			try {
+				sites = welstoryListSoldTo(token);
+			} catch (HttpStatusCodeException e) {
+				if (e.getStatusCode().value() != 401
+						&& !welstoryTokenRejected(e.getResponseBodyAsString(StandardCharsets.UTF_8)))
+					throw e;
+				token = welstoryReissueToken(client[0], client[1], token);
+				sites = welstoryListSoldTo(token);
+			}
+			Map<String, Object> site = sites.stream().filter(row -> soldTo.equals(asText(row.get("soldTo"))))
+					.findFirst().orElse(null);
+			if (site == null)
+				continue;
+			List<String> requested = itemCodes.stream().map(AccountService::asText).distinct().toList();
+			Map<String, WelstoryReceiptClassLookup.ItemClass> classes = welstoryLookupReceiptClasses(token,
+					welstoryRepresentativeSoldTo(site, sites), date, requested);
+			WelstoryReceiptClassLookup.ItemClass none = new WelstoryReceiptClassLookup.ItemClass("", "");
+			return requested.stream().map(code -> Map.of("itemCode", code,
+					"classA", classes.getOrDefault(code, none).major(),
+					"classB", classes.getOrDefault(code, none).middle())).toList();
+		}
+		throw new IllegalStateException("웰스토리 사업장 정보를 찾을 수 없습니다.");
 	}
 
 	// 웰스토리 기본 item_id는 주문번호 해시와 품목번호 끝 두 자리로 만들고, 중복은 하루치 저장 전에 처리한다.

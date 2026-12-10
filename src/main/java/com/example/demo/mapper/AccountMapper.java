@@ -106,6 +106,12 @@ public interface AccountMapper {
 
 	// 매입 원가(_cost) 사본·이익률
 	java.math.BigDecimal MarginRateGet(Map<String, Object> paramMap);									// 거래처·공급사·연월 이익률 조회
+	Integer PurchaseMarginAccountTypeGet(Map<String, Object> paramMap);									// 매입 거래처 유형 조회
+	List<Map<String, Object>> WelstoryCategoryMarginList(Map<String, Object> paramMap);					// 웰스토리 분류별 이익률 조회
+	Map<String, Object> WelstorySaleDetailGet(Map<String, Object> paramMap);								// 회계 상세 수정 전 판가 금액 조회
+	int WelstoryMarginDetailRatesSave(Map<String, Object> paramMap);										// 매입 상세별 적용 이익률 저장
+	int WelstoryCostMasterAmountsFromDetails(Map<String, Object> paramMap);								// 웰스토리 원가 마스터 합계 갱신
+	List<Map<String, Object>> WelstoryDetailBackedPurchaseDates(Map<String, Object> paramMap);			// 원가를 집계표에서 역산하지 않는 웰스토리 상세 매입 일자 조회
 	List<Map<String, Object>> MarginRateList(Map<String, Object> paramMap);								// 이익률 목록 조회
 	int MarginRateSave(Map<String, Object> paramMap);													// 이익률 저장
 	int CostMasterCopyFromMain(Map<String, Object> paramMap);											// 판가 master → 원가 master 복사
@@ -220,4 +226,3 @@ public interface AccountMapper {
 	int ClearDeviceApproval(Map<String, Object> paramMap);												// 출, 퇴근 기록 -> 위에서 찾은 예전 행의 승인 해제 (이중 승인 정리)
 	int InsertMemberDeviceConflictLog(Map<String, Object> paramMap);									// 출, 퇴근 기록 -> 기기 중복 사용(대리출근 의심) 이력 저장
 }
- 

@@ -203,12 +203,44 @@ public class OperateController {
             }
         }
 
+        // 집계표 요청 행별로 원가 상세에서 확정한 웰스토리 일자 보관
+        Map<Map<String, Object>, Set<Integer>> detailBackedDays = new java.util.IdentityHashMap<>();
+        List<Map<String, Object>> requestedRows = new ArrayList<>(nowList);
+        requestedRows.addAll(beforeList);
+        for (Map<String, Object> row : requestedRows) {
+            if (!"1".equals(String.valueOf(row.get("type"))))
+                continue;
+            Set<Integer> days = new java.util.HashSet<>();
+            for (Map<String, Object> purchase : accountMapper.WelstoryDetailBackedPurchaseDates(row)) {
+                int day = ((Number) purchase.get("day_no")).intValue();
+                Object requested = row.get("day_" + day);
+                long total = ((Number) purchase.get("total")).longValue();
+                // 입력한 판가와 상세 확정 금액이 다른 날짜의 저장 충돌 처리 (빈칸·누락은 0원으로 비교)
+                String requestedText = requested == null ? "" : String.valueOf(requested).replace(",", "").trim();
+                boolean sameAmount;
+                try {
+                    sameAmount = new java.math.BigDecimal(requestedText.isEmpty() ? "0" : requestedText)
+                            .compareTo(java.math.BigDecimal.valueOf(total)) == 0;
+                } catch (NumberFormatException e) {
+                    sameAmount = false;
+                }
+                if (!sameAmount) {
+                    JsonObject conflict = new JsonObject();
+                    conflict.addProperty("code", 409);
+                    conflict.addProperty("message", day + "일 웰스토리 금액은 회계 거래처 자료입력의 품목 상세에서 수정해 주세요.");
+                    return conflict.toString();
+                }
+                days.add(day);
+            }
+            detailBackedDays.put(row, days);
+        }
+
         // 본월 집계표 저장
-        // 손익 프로시저가 웰스토리·아워홈 이익률 차액을 매입·원가 사본에서 읽으므로, 매입 연동을 먼저 끝낸 뒤 손익을 계산한다
+        // 판가·원가 차액이 손익에 반영되도록 집계표 저장과 매입 연동 이후 손익 계산
         if (!nowList.isEmpty()) {
             for (Map<String, Object> paramMap : nowList) {
                 iResult += operateService.TallyNowMonthSave(paramMap);
-                syncTallySheetToPurchaseTally(paramMap);
+                syncTallySheetToPurchaseTally(paramMap, detailBackedDays.getOrDefault(paramMap, Set.of()));
                 iResult += operateService.processProfitLoss(paramMap);
             }
         }
@@ -217,7 +249,7 @@ public class OperateController {
         if (!beforeList.isEmpty()) {
             for (Map<String, Object> paramMap : beforeList) {
                 iResult += operateService.TallyBeforeMonthSave(paramMap);
-                syncTallySheetToPurchaseTally(paramMap);
+                syncTallySheetToPurchaseTally(paramMap, detailBackedDays.getOrDefault(paramMap, Set.of()));
                 iResult += operateService.processProfitLoss(paramMap);
             }
         }
@@ -247,11 +279,11 @@ public class OperateController {
      * comment : 급식사업부 -> 운영관리 -> 집계표 저장(거래처 자료입력 저장)
      */
     /**
-     * type 1~4(삼성웰스토리), 1042(아워홈) 집계표 행을 tb_account_purchase_tally에 연동한다.
+     * 타입 1~4(삼성웰스토리), 1042(아워홈) 집계표 행의 매입 연동
      * sale_id: 입력 당시 시각 yyyyMMddHHmmssSSS (AccountController와 동일한 방식)
      * saleDate: 해당 day_N의 실제 날짜 (YYYY-MM-DD)
      */
-    private void syncTallySheetToPurchaseTally(Map<String, Object> paramMap) {
+    private void syncTallySheetToPurchaseTally(Map<String, Object> paramMap, Set<Integer> detailBackedDays) {
         String typeStr = String.valueOf(paramMap.getOrDefault("type", ""));
         if (!typeStr.equals("1") && !typeStr.equals("2") && !typeStr.equals("3") && !typeStr.equals("4")
                 && !typeStr.equals("1042"))
@@ -282,6 +314,9 @@ public class OperateController {
         DateTimeFormatter saleIdFmt = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
 
         for (int day = 1; day <= 31; day++) {
+            // 품목 상세 확정 일자의 집계표 합계 기준 원가 역산 제외
+            if (detailBackedDays.contains(day))
+                continue;
             String dayKey = "day_" + day;
             Object dayVal = paramMap.get(dayKey);
             if (dayVal == null)
