@@ -3514,6 +3514,7 @@
 				 WHEN u.position = 0 THEN '대표'
 				 WHEN u.position = 1 THEN '팀장'
 				 WHEN u.position = 2 THEN '파트장'
+				 WHEN u.position = 4 THEN '실장'
 				 WHEN u.position BETWEEN 3 AND 7 THEN '매니저'
 				 WHEN u.position = 8 THEN '영양사'
 				 ELSE ''
@@ -3521,10 +3522,10 @@
 			   c.del_yn
 		FROM tb_employee_corporate_card c
 		LEFT JOIN tb_user u ON u.user_id = c.holder_user_id
-		ORDER BY c.del_yn, u.department, IFNULL(u.position, 99), u.user_name, c.idx
+		ORDER BY c.del_yn, u.department, CASE WHEN u.position = 4 THEN 0.5 ELSE IFNULL(u.position, 99) END, u.user_name, c.idx
 	</select>
 
-	<!-- 카드 소지 직원으로 고를 수 있는 본사 직원 목록 (현장·급식사업부·퇴사자 제외) -->
+	<!-- 카드 소지 직원으로 고를 수 있는 본사 직원 목록 (현장·퇴사자 제외) -->
 	<select id="EmployeeCorporateCardHolderList" parameterType="map" resultType="hashmap">
 		SELECT user_id,
 			   user_name,
@@ -3534,6 +3535,7 @@
 				 WHEN position = 0 THEN '대표'
 				 WHEN position = 1 THEN '팀장'
 				 WHEN position = 2 THEN '파트장'
+				 WHEN position = 4 THEN '실장'
 				 WHEN position BETWEEN 3 AND 7 THEN '매니저'
 				 WHEN position = 8 THEN '영양사'
 				 ELSE ''
@@ -3541,9 +3543,9 @@
 		FROM tb_user
 		WHERE IFNULL(del_yn, 'N') = 'N'
 		  AND department IS NOT NULL
-		  AND department NOT IN (7, 8)
+		  AND department != 7
 		-- 팀 → 직책 순서 → 이름 순으로 정렬해 팀별 조직도 순서로 보이게 함
-		ORDER BY department, IFNULL(position, 99), user_name
+		ORDER BY department, CASE WHEN position = 4 THEN 0.5 ELSE IFNULL(position, 99) END, user_name
 	</select>
 
 	<!-- 직원 법인카드 등록·수정 (idx 없으면 신규) -->
@@ -4465,7 +4467,7 @@
 	     tb_account_purchase_tally_cost(_detail_cost) = 원가(이익률 제외) : 회계·손익표 기준
 	     두 테이블은 sale_id / item_id+sale_id가 1:1로 같다. -->
 
-	<!-- 거래처·공급사·연월 이익률(%) 조회. 행이 없으면 NULL (서비스에서 기본 20% 적용) -->
+	<!-- 대·중분류가 비어 있는 거래처·공급사·연월 기본 이익률 조회 -->
 	<select id="MarginRateGet" parameterType="map" resultType="java.math.BigDecimal">
 		SELECT margin_rate
 		FROM tb_account_margin_rate
@@ -4473,37 +4475,107 @@
 		  AND type       = #{margin_type}
 		  AND rate_year  = #{rate_year}
 		  AND rate_month = #{rate_month}
+		  AND major_category = ''
+		  AND middle_category = ''
 		LIMIT 1
 	</select>
 
-	<!-- 이익률 목록 조회 (연도 필수, 거래처·공급사 선택) -->
+	<!-- 웰스토리 도소매 이익률 적용 대상 판정을 위한 거래처 유형 조회 -->
+	<select id="PurchaseMarginAccountTypeGet" parameterType="map" resultType="int">
+		SELECT account_type FROM tb_account WHERE account_id = #{account_id}
+	</select>
+
+	<!-- 웰스토리 분류 요율 조회, 분류별로 입고 연월 이전에 가장 최근 등록된 요율 사용 (중분류 빈 값은 대분류 요율) -->
+	<select id="WelstoryCategoryMarginList" parameterType="map" resultType="hashmap">
+		SELECT r.major_category, r.middle_category, r.margin_rate
+		FROM tb_account_margin_rate r
+		JOIN (
+			<!-- 분류별 입고 연월 이하의 마지막 등록 연월 -->
+			SELECT major_category, middle_category, MAX(CONCAT(rate_year, rate_month)) AS rate_ym
+			FROM tb_account_margin_rate
+			WHERE account_id = #{account_id} AND type = 1
+			  AND major_category != ''
+			  AND CONCAT(rate_year, rate_month) <![CDATA[<=]]> CONCAT(#{rate_year}, #{rate_month})
+			GROUP BY major_category, middle_category
+		) L ON L.major_category = r.major_category
+		   AND L.middle_category = r.middle_category
+		   AND L.rate_ym = CONCAT(r.rate_year, r.rate_month)
+		WHERE r.account_id = #{account_id} AND r.type = 1
+	</select>
+
+	<!-- 원가 금액이 그대로인 회계 수정에서 보존할 기존 판가 상세 조회 -->
+	<select id="WelstorySaleDetailGet" parameterType="map" resultType="hashmap">
+		SELECT qty, unitPrice, amount, vat, tax
+		FROM tb_account_purchase_tally_detail
+		WHERE sale_id = #{sale_id} AND item_id = #{item_id}
+	</select>
+
+	<!-- 원가 상세의 공급사 품목코드 및 판가 계산 분류·이익률 일괄 기록 -->
+	<update id="WelstoryMarginDetailRatesSave" parameterType="map">
+		UPDATE tb_account_purchase_tally_detail_cost C
+		JOIN (
+			<foreach collection="details" item="detail" separator=" UNION ALL ">
+				SELECT CONVERT(#{detail.sale_id} USING utf8mb3) COLLATE utf8mb3_general_ci AS sale_id,
+				       #{detail.item_id} AS item_id,
+				       #{detail.supplier_item_code,jdbcType=VARCHAR} AS item_code,
+				       #{detail.major_category,jdbcType=VARCHAR} AS major_category,
+				       #{detail.middle_category,jdbcType=VARCHAR} AS middle_category,
+				       #{detail.margin_rate,jdbcType=DECIMAL} AS margin_rate
+			</foreach>
+		) R ON R.sale_id = C.sale_id AND R.item_id = C.item_id
+		SET C.supplier_item_code = R.item_code, C.major_category = R.major_category,
+		    C.middle_category = R.middle_category, C.applied_margin_rate = R.margin_rate
+	</update>
+
+	<!-- 집계표 합계 수정 제한에 사용할 도소매 웰스토리 상세 보유 일자의 판가 합계 조회 -->
+	<select id="WelstoryDetailBackedPurchaseDates" parameterType="map" resultType="hashmap">
+		SELECT DAY(P.saleDate) AS day_no, SUM(IFNULL(P.total, 0)) AS total
+		FROM tb_account_purchase_tally P
+		JOIN tb_account A ON A.account_id = P.account_id AND A.account_type = 2
+		WHERE P.account_id = #{account_id} AND P.type = 1
+		  AND P.saleDate &gt;= '2026-11-01'
+		  AND P.saleDate &gt;= STR_TO_DATE(CONCAT(#{count_year}, '-', #{count_month}, '-01'), '%Y-%m-%d')
+		  AND P.saleDate &lt; DATE_ADD(STR_TO_DATE(CONCAT(#{count_year}, '-', #{count_month}, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+		GROUP BY DAY(P.saleDate)
+		HAVING MAX(CASE WHEN EXISTS (
+			SELECT 1 FROM tb_account_purchase_tally_detail D WHERE D.sale_id = P.sale_id
+		) THEN 1 ELSE 0 END) = 1
+	</select>
+
+	<!-- 연도별 기본 이익률 목록 조회 및 요청 시 대·중분류 요율 포함 -->
 	<select id="MarginRateList" parameterType="map" resultType="hashmap">
 		SELECT r.account_id,
 		       a.account_name,
 		       r.type,
 		       r.rate_year,
 		       r.rate_month,
+		       r.major_category,
+		       r.middle_category,
 		       r.margin_rate,
 		       r.note
 		FROM tb_account_margin_rate r
 		LEFT JOIN tb_account a
 		  ON a.account_id = r.account_id
 		WHERE r.rate_year = #{rate_year}
+		<if test='include_categories != "Y"'>
+		  AND r.major_category = '' AND r.middle_category = ''
+		</if>
 		<if test="account_id != null and account_id != ''">
 		  AND r.account_id = #{account_id}
 		</if>
 		<if test="type != null and type != ''">
 		  AND r.type = #{type}
 		</if>
-		ORDER BY a.account_name, r.type, r.rate_month
+		ORDER BY a.account_name, r.type, r.rate_month, r.major_category, r.middle_category
 	</select>
 
-	<!-- 거래처·공급사·연월 이익률 저장 (있으면 수정) -->
+	<!-- 거래처·공급사·연월·대중분류 조합의 이익률 등록 또는 갱신 -->
 	<insert id="MarginRateSave" parameterType="map">
 		INSERT INTO tb_account_margin_rate
-			(account_id, type, rate_year, rate_month, margin_rate, note, user_id, reg_dt)
+			(account_id, type, rate_year, rate_month, major_category, middle_category, margin_rate, note, user_id, reg_dt)
 		VALUES
-			(#{account_id}, #{type}, #{rate_year}, #{rate_month}, #{margin_rate}, #{note}, #{user_id}, CONVERT_TZ(NOW(), '+00:00', '+09:00'))
+			(#{account_id}, #{type}, #{rate_year}, #{rate_month}, #{major_category}, #{middle_category},
+			 #{margin_rate}, #{note}, #{user_id}, CONVERT_TZ(NOW(), '+00:00', '+09:00'))
 		ON DUPLICATE KEY UPDATE
 			margin_rate = #{margin_rate},
 			note        = #{note},
@@ -4519,21 +4591,32 @@
 		WHERE t.sale_id = #{sale_id}
 	</insert>
 
+	<!-- 판가와 원가 상세의 공통 컬럼 -->
+	<sql id="PurchaseDetailAmountColumns">
+		item_id, sale_id, name, qty, amount, unitPrice, taxType, itemType,
+		note, user_id, reg_dt, mod_id, mod_dt, vat, tax, budget_yn
+	</sql>
+
 	<!-- 판가 detail 전체를 원가 detail로 복사 (앞서 CostDetailDeleteBySaleId로 비운 뒤 호출) -->
 	<insert id="CostDetailsCopyFromMain" parameterType="map">
-		INSERT INTO tb_account_purchase_tally_detail_cost
-		SELECT d.*
+		INSERT INTO tb_account_purchase_tally_detail_cost (<include refid="PurchaseDetailAmountColumns"/>)
+		SELECT <include refid="PurchaseDetailAmountColumns"/>
 		FROM tb_account_purchase_tally_detail d
 		WHERE d.sale_id = #{sale_id}
 	</insert>
 
-	<!-- 판가 detail 1건을 원가 detail로 복사 -->
+	<!-- 회계 입력의 원가 공통 컬럼만 반영하며 공급사 품목코드와 적용 이익률 유지 -->
 	<insert id="CostDetailCopyOneFromMain" parameterType="map">
-		REPLACE INTO tb_account_purchase_tally_detail_cost
-		SELECT d.*
+		INSERT INTO tb_account_purchase_tally_detail_cost (<include refid="PurchaseDetailAmountColumns"/>)
+		SELECT <include refid="PurchaseDetailAmountColumns"/>
 		FROM tb_account_purchase_tally_detail d
 		WHERE d.sale_id = #{sale_id}
 		  AND d.item_id = #{item_id}
+		ON DUPLICATE KEY UPDATE
+			name = VALUES(name), qty = VALUES(qty), amount = VALUES(amount), unitPrice = VALUES(unitPrice),
+			taxType = VALUES(taxType), itemType = VALUES(itemType), note = VALUES(note), user_id = VALUES(user_id),
+			reg_dt = VALUES(reg_dt), mod_id = VALUES(mod_id), mod_dt = VALUES(mod_dt),
+			vat = VALUES(vat), tax = VALUES(tax), budget_yn = VALUES(budget_yn)
 	</insert>
 
 	<!-- 판가 detail에는 있고 원가 detail에는 아직 없는 item_id 목록 (회계에서 새로 넣은 품목) -->
@@ -4609,11 +4692,38 @@
 		WHERE sale_id = #{sale_id}
 	</update>
 
-	<!-- 판가 master 금액을 판가 detail 합계로 다시 맞춤.
-	     현금·카드 금액은 기존 합계와 같았던 쪽만 새 합계로 바꾼다 (SET은 왼쪽부터 적용되므로 total을 마지막에 바꾼다) -->
+	<!-- 예산 포함 원가 상세 합계 갱신 및 모든 포함 품목의 요율이 동일할 때 마스터 요율 기록 -->
+	<update id="WelstoryCostMasterAmountsFromDetails" parameterType="map">
+		UPDATE tb_account_purchase_tally_cost T
+		CROSS JOIN (
+			SELECT IFNULL(SUM(D.amount), 0) AS total,
+			       IFNULL(SUM(D.vat), 0) AS vat,
+			       IFNULL(SUM(D.tax), 0) AS tax,
+			       IFNULL(SUM(CASE WHEN D.taxType = 1 THEN 0 ELSE D.amount END), 0) AS tax_free,
+			       CASE WHEN COUNT(*) = COUNT(D.applied_margin_rate)
+			              AND COUNT(DISTINCT D.applied_margin_rate) = 1 THEN MIN(D.applied_margin_rate) END AS margin_rate
+			FROM tb_account_purchase_tally_detail_cost D
+			WHERE D.sale_id = #{sale_id} AND D.budget_yn = 'N'
+		) S
+		SET T.totalCash = CASE WHEN IFNULL(T.totalCash, 0) = IFNULL(T.total, 0) AND IFNULL(T.totalCash, 0) != 0 THEN S.total ELSE T.totalCash END,
+		    T.totalCard = CASE WHEN IFNULL(T.totalCard, 0) = IFNULL(T.total, 0) AND IFNULL(T.totalCard, 0) != 0 THEN S.total ELSE T.totalCard END,
+		    T.vat = S.vat,
+		    T.tax = S.tax,
+		    T.taxFree = S.tax_free,
+		    T.margin_rate = S.margin_rate,
+		    T.total = S.total
+		WHERE T.sale_id = #{sale_id}
+	</update>
+
+	<!-- 예산 포함 판가 상세의 마스터 합계 갱신, 요청 시 상세가 없는 일자의 합계도 0으로 초기화.
+	     현금·카드 금액은 기존 합계와 같았던 결제수단만 함께 갱신하기 위해 총액 필드를 마지막에 갱신 -->
 	<update id="MainMasterAmountsFromDetails" parameterType="map">
 		UPDATE tb_account_purchase_tally t
-		JOIN (
+		<choose>
+			<when test="clear_empty_details == true">LEFT JOIN</when>
+			<otherwise>JOIN</otherwise>
+		</choose>
+		(
 		    SELECT sale_id,
 		           SUM(IFNULL(amount, 0)) AS s_total,
 		           SUM(IFNULL(vat, 0))    AS s_vat,
@@ -4625,12 +4735,12 @@
 		    GROUP BY sale_id
 		) s
 		  ON s.sale_id = t.sale_id
-		SET t.totalCash = CASE WHEN IFNULL(t.totalCash, 0) = IFNULL(t.total, 0) AND IFNULL(t.totalCash, 0) != 0 THEN s.s_total ELSE t.totalCash END,
-		    t.totalCard = CASE WHEN IFNULL(t.totalCard, 0) = IFNULL(t.total, 0) AND IFNULL(t.totalCard, 0) != 0 THEN s.s_total ELSE t.totalCard END,
-		    t.vat       = s.s_vat,
-		    t.tax       = s.s_tax,
-		    t.taxFree   = s.s_taxFree,
-		    t.total     = s.s_total
+		SET t.totalCash = CASE WHEN IFNULL(t.totalCash, 0) = IFNULL(t.total, 0) AND IFNULL(t.totalCash, 0) != 0 THEN IFNULL(s.s_total, 0) ELSE t.totalCash END,
+		    t.totalCard = CASE WHEN IFNULL(t.totalCard, 0) = IFNULL(t.total, 0) AND IFNULL(t.totalCard, 0) != 0 THEN IFNULL(s.s_total, 0) ELSE t.totalCard END,
+		    t.vat       = IFNULL(s.s_vat, 0),
+		    t.tax       = IFNULL(s.s_tax, 0),
+		    t.taxFree   = IFNULL(s.s_taxFree, 0),
+		    t.total     = IFNULL(s.s_total, 0)
 		WHERE t.sale_id = #{sale_id}
 	</update>
 
@@ -4807,6 +4917,7 @@
 		    WHEN 1 THEN '팀장'
 		    WHEN 2 THEN '파트장'
 		    WHEN 3 THEN '매니저'
+		    WHEN 4 THEN '실장'
 		    ELSE '관리자'
 		  END AS position_name,
 		  CASE u.department
@@ -4903,6 +5014,7 @@
 		    WHEN 1 THEN '팀장'
 		    WHEN 2 THEN '파트장'
 		    WHEN 3 THEN '매니저'
+		    WHEN 4 THEN '실장'
 		    ELSE '사원'
 		  END AS position_name,
 		  IF(b.user_id IS NULL, 'N', 'Y') AS buyer_yn
@@ -4911,7 +5023,7 @@
 		       ON b.user_id = u.user_id
 		WHERE u.department = 5
 		  AND IFNULL(u.del_yn, 'N') = 'N'
-		ORDER BY u.position ASC, u.user_name ASC
+		ORDER BY CASE WHEN u.position = 4 THEN 0.5 ELSE u.position END ASC, u.user_name ASC
 	</select>
 
 	<!-- 현장 -> 구입 업장관리 -> 구매 체크 담당자 전체 삭제 (재등록 전 초기화) -->

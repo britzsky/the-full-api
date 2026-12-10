@@ -77,7 +77,8 @@
                         WHEN u.department = 5 THEN '운영팀'
                         WHEN u.department = 6 THEN '개발팀'
                         WHEN u.department = 7 THEN '현장'
-                        WHEN u.department = 9 THEN '기획팀'
+                        WHEN u.department = 8 THEN '급식사업부'
+                        WHEN u.department = 9 THEN '경영지원부'
                         WHEN u.department = 10 THEN '콘텐츠전략팀'
                         ELSE CAST(u.department AS CHAR)
                     END
@@ -88,6 +89,7 @@
                     WHEN u.position = 0 THEN '대표'
                     WHEN u.position = 1 THEN '팀장'
                     WHEN u.position = 2 THEN '파트장'
+                    WHEN u.position = 4 THEN '실장'
                     WHEN u.position BETWEEN 3 AND 7 THEN '매니저'
                     WHEN u.position = 8 THEN '영양사'
                     WHEN u.user_type = 4 AND am.position_type = 6 THEN '유틸'
@@ -322,7 +324,7 @@
         JOIN tb_user_attendance_management T2
             ON T.user_id = T2.user_id
         WHERE T.del_yn = 'N'
-        ORDER BY position
+        ORDER BY CASE WHEN position = 4 THEN 0.5 ELSE position END
     </select>
     
     <select id="UserManageList" parameterType="map" resultType="hashmap">

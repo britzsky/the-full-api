@@ -439,12 +439,12 @@
 				<when test="team_code == 3 or team_code == '3'">8</when>
 				<!-- 개발팀 -->
 				<when test="team_code == 4 or team_code == '4'">6</when>
-				<!-- 기획팀 -->
+				<!-- 경영지원부 -->
 				<when test="team_code == 5 or team_code == '5'">9</when> 
 				<otherwise>u.department</otherwise>
 			</choose>
 		</if>
-		ORDER BY u.position ASC
+		ORDER BY CASE WHEN u.position = 4 THEN 0.5 ELSE u.position END ASC
 	</select>
 
 	<!-- 급식사업부 일정관리 ->  월별 일정 조회 -->
@@ -494,6 +494,7 @@
 		       CASE WHEN u.position = 0 THEN 'CEO'
 		            WHEN u.position = 1 THEN '팀장'
 		            WHEN u.position = 2 THEN '파트장'
+		            WHEN u.position = 4 THEN '실장'
 		            ELSE '매니저'
 		       END AS position_name,
 		       u.department

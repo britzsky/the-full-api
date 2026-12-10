@@ -3363,19 +3363,35 @@ public class AccountController {
 	/*
 	 * part : 회계
 	 * method : MarginRateSave
-	 * comment : 회계 -> 웰스토리(type 1)·아워홈(type 1042) 거래처·연월별 이익률 저장
-	 *           저장한 이익률은 이후 동기화분부터 적용된다. 이미 받은 달에 적용하려면 그 달 날짜별 수동 재수집을 돌린다.
+	 * comment : 회계 -> 거래처·공급사·연월 이익률과 도소매 웰스토리 분류 이익률 저장
+	 *           이후 수집부터 저장 요율 적용. 기존 매입 재계산은 입고일별 수동 재수집 대상
 	 */
 	@PostMapping("Account/MarginRateSave")
 	public String MarginRateSave(@RequestBody List<Map<String, Object>> paramList) {
-		int iResult = 0;
-		for (Map<String, Object> paramMap : paramList)
-			iResult += accountService.MarginRateSave(paramMap);
-
 		JsonObject obj = new JsonObject();
-		obj.addProperty("code", iResult > 0 ? 200 : 400);
-		obj.addProperty("message", iResult > 0 ? "성공" : "실패");
+		try {
+			int iResult = accountService.MarginRateSave(paramList);
+			obj.addProperty("code", paramList.isEmpty() ? 400 : 200);
+			obj.addProperty("message", paramList.isEmpty() ? "저장할 이익률이 없습니다." : "성공");
+			obj.addProperty("affectedRows", iResult);
+		} catch (IllegalArgumentException e) {
+			obj.addProperty("code", 400);
+			obj.addProperty("message", e.getMessage());
+		}
 		return obj.toString();
+	}
+
+	// 지정 입고 품목의 웰스토리 대·중분류 확인
+	@PostMapping("Account/WelstoryMarginItemClassLookup")
+	public ResponseEntity<?> WelstoryMarginItemClassLookup(@RequestParam String soldTo, @RequestParam String date,
+			@RequestParam List<String> itemCodes) {
+		try {
+			return ResponseEntity.ok(accountService.WelstoryMarginItemClassLookup(soldTo, date, itemCodes));
+		} catch (IllegalArgumentException e) {
+			return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+		} catch (IllegalStateException e) {
+			return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of("message", e.getMessage()));
+		}
 	}
 
 	/*

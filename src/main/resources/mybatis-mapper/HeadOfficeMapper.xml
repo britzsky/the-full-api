@@ -141,7 +141,7 @@
         DATE_FORMAT(r.start_dt, '%Y-%m-%d %H:%i') AS start_dt,
         DATE_FORMAT(r.end_dt, '%Y-%m-%d %H:%i') AS end_dt,
         r.user_name, r.people_cnt, r.content,
-        d.before_km, d.after_km, d.visit_place, d.commute_km, d.business_km,
+        d.before_km, d.after_km, d.origin_place, d.dest_place, d.commute_km, d.business_km,
         d.fuel_cost, d.toll_cost, d.etc_cost,
         d.purpose, d.passenger, d.note, d.before_image, d.after_image,
         r.reg_user_id, r.reg_user_name, r.del_yn
@@ -149,9 +149,10 @@
 
     <!-- 공유물 예약: 조회 기간(from_dt~to_dt, 끝 날짜 포함)과 사용 시간이 겹치는 예약 목록 -->
     <select id="SharedReservationList" parameterType="map" resultType="hashmap">
-        SELECT <include refid="SharedReservationColumns"/>
+        SELECT <include refid="SharedReservationColumns"/>, u.department AS reg_department
         FROM tb_headoffice_shared_reservation r
         LEFT JOIN tb_headoffice_vehicle_drive_log d ON d.reservation_id = r.reservation_id
+        LEFT JOIN tb_user u ON u.user_id = r.reg_user_id
         WHERE r.del_yn = 'N'
           AND r.start_dt <![CDATA[<]]> DATE_ADD(#{to_dt}, INTERVAL 1 DAY)
           AND r.end_dt <![CDATA[>]]> #{from_dt}
@@ -223,15 +224,15 @@
     <!-- 차량 예약 한 건의 운행일지 등록·수정 -->
     <insert id="SharedDriveLogSave" parameterType="map">
         INSERT INTO tb_headoffice_vehicle_drive_log (
-            reservation_id, before_km, after_km, visit_place, commute_km, business_km,
+            reservation_id, before_km, after_km, origin_place, dest_place, commute_km, business_km,
             fuel_cost, toll_cost, etc_cost, purpose, passenger, note, before_image, after_image
         ) VALUES (
-            #{reservation_id}, #{before_km}, #{after_km}, #{visit_place}, #{commute_km}, #{business_km},
+            #{reservation_id}, #{before_km}, #{after_km}, #{origin_place}, #{dest_place}, #{commute_km}, #{business_km},
             #{fuel_cost}, #{toll_cost}, #{etc_cost}, #{purpose}, #{passenger}, #{note}, #{before_image}, #{after_image}
         )
         ON DUPLICATE KEY UPDATE
             before_km = VALUES(before_km), after_km = VALUES(after_km),
-            visit_place = VALUES(visit_place),
+            origin_place = VALUES(origin_place), dest_place = VALUES(dest_place),
             commute_km = VALUES(commute_km), business_km = VALUES(business_km),
             fuel_cost = VALUES(fuel_cost), toll_cost = VALUES(toll_cost), etc_cost = VALUES(etc_cost),
             purpose = VALUES(purpose), passenger = VALUES(passenger), note = VALUES(note),
@@ -2184,7 +2185,7 @@
 					WHERE lu.user_id = #{user_id}
 					  AND IFNULL(lu.del_yn, 'N') = 'N'
 					  AND (
-					  		lu.position = 0
+					  		lu.position IN (0, 4)
 					  		OR ep.reg_user_id = #{user_id}
 					  		OR ep.tm_user = #{user_id}
 					  		OR ep.ceo_user = #{user_id}
@@ -2337,7 +2338,7 @@
 		  			WHERE lu.user_id = #{user_id}
 		  			  AND IFNULL(lu.del_yn, 'N') = 'N'
 		  			  AND (
-		  			  		lu.position = 0
+		  			  		lu.position IN (0, 4)
 		  			  		OR ep.reg_user_id = #{user_id}
 		  			  		OR ep.tm_user = #{user_id}
 		  			  		OR ep.ceo_user = #{user_id}
@@ -2524,7 +2525,7 @@
 		  			 AND IFNULL(lu.del_yn, 'N') = 'N'
 		  			WHERE ep.payment_id = #{payment_id}
 		  			  AND (
-		  			  	lu.position = 0
+		  			  	lu.position IN (0, 4)
 		  			  	OR ep.reg_user_id = #{user_id}
 		  			  	OR ep.tm_user = #{user_id}
 		  			  	OR ep.ceo_user = #{user_id}
@@ -3143,7 +3144,7 @@
 		  			 AND IFNULL(lu.del_yn, 'N') = 'N'
 		  			WHERE ep.payment_id = #{payment_id}
 		  			  AND (
-		  			  	lu.position = 0
+		  			  	lu.position IN (0, 4)
 		  			  	OR ep.reg_user_id = #{user_id}
 		  			  	OR ep.tm_user = #{user_id}
 		  			  	OR ep.ceo_user = #{user_id}
@@ -3309,7 +3310,7 @@
 			   		WHEN department = 8
 			   			THEN '급식사업부'
 			   		WHEN department = 9
-			   			THEN '기획팀'
+			   			THEN '경영지원부'
 			   		WHEN department = 10
 			   			THEN '콘텐츠전략팀'
 			   		END AS dept_name
@@ -3325,7 +3326,7 @@
 	 	FROM tb_user
 		WHERE del_yn = 'N'
 		AND department = #{department}
-		ORDER BY position ASC
+		ORDER BY CASE WHEN position = 4 THEN 0.5 ELSE position END ASC
 	</select>
 
 	<!-- 본사 -> 공지사항 -> 목록 조회 -->
@@ -3373,6 +3374,7 @@
 		         WHEN u.position = 0 THEN '대표'
 		         WHEN u.position = 1 THEN '팀장'
 		         WHEN u.position = 2 THEN '파트장'
+		         WHEN u.position = 4 THEN '실장'
 		         WHEN u.position BETWEEN 3 AND 7 THEN '매니저'
 		         WHEN u.position = 8 THEN '영양사'
 		         ELSE ''
@@ -3473,6 +3475,7 @@
 		         WHEN u.position = 0 THEN '대표'
 		         WHEN u.position = 1 THEN '팀장'
 		         WHEN u.position = 2 THEN '파트장'
+		         WHEN u.position = 4 THEN '실장'
 		         WHEN u.position BETWEEN 3 AND 7 THEN '매니저'
 		         WHEN u.position = 8 THEN '영양사'
 		         ELSE ''
@@ -3667,6 +3670,7 @@
 		         WHEN u.position = 0 THEN '대표'
 		         WHEN u.position = 1 THEN '팀장'
 		         WHEN u.position = 2 THEN '파트장'
+		         WHEN u.position = 4 THEN '실장'
 		         WHEN u.position BETWEEN 3 AND 7 THEN '매니저'
 		         WHEN u.position = 8 THEN '영양사'
 		         ELSE ''
@@ -3794,6 +3798,7 @@
 		         WHEN u.position = 0 THEN '대표'
 		         WHEN u.position = 1 THEN '팀장'
 		         WHEN u.position = 2 THEN '파트장'
+		         WHEN u.position = 4 THEN '실장'
 		         WHEN u.position BETWEEN 3 AND 7 THEN '매니저'
 		         ELSE ''
 		       END AS position_name,
@@ -3823,6 +3828,7 @@
 		         WHEN u.position = 0 THEN '대표'
 		         WHEN u.position = 1 THEN '팀장'
 		         WHEN u.position = 2 THEN '파트장'
+		         WHEN u.position = 4 THEN '실장'
 		         WHEN u.position BETWEEN 3 AND 7 THEN '매니저'
 		         ELSE ''
 		       END AS position_name,
@@ -3986,14 +3992,14 @@
 		           WHEN 5 THEN '운영팀'
 		           WHEN 6 THEN '개발팀'
 		           WHEN 8 THEN '급식사업부'
-		           WHEN 9 THEN '기획팀'
+		           WHEN 9 THEN '경영지원부'
 		           WHEN 10 THEN '콘텐츠전략팀'
 		           ELSE '기타'
 		       END AS dept_name
 		FROM tb_user u
 		WHERE u.del_yn    = 'N'
 		  AND u.department NOT IN (1, 7)
-		ORDER BY u.department ASC, u.position ASC
+		ORDER BY u.department ASC, CASE WHEN u.position = 4 THEN 0.5 ELSE u.position END ASC
 	</select>
 
 	<!--
@@ -4018,6 +4024,7 @@
 		    e.tm_user,
 		    e.tm_sign,
 		    DATE_FORMAT(e.tm_dt,  '%Y-%m-%d %H:%i:%s')                              AS tm_dt,
+		    e.hp_user,
 		    e.hp_sign,
 		    DATE_FORMAT(e.hp_dt,  '%Y-%m-%d %H:%i:%s')                              AS hp_dt,
 		    e.hr_user,
@@ -4073,7 +4080,7 @@
 		        WHEN 5 THEN '운영팀'
 		        WHEN 6 THEN '개발팀'
 		        WHEN 8 THEN '급식사업부'
-		        WHEN 9 THEN '기획팀'
+		        WHEN 9 THEN '경영지원부'
 		        WHEN 10 THEN '콘텐츠전략팀'
 		        ELSE '기타'
 		    END                                            AS dept_name,
