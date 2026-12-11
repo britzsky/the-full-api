@@ -1771,6 +1771,9 @@ public class OperateService {
         return operateMapper.DispatchRecentPeople(params);
     }
 
+    // 인력관리 시트 날짜별 행에 쓰는 동일인별 실제 파출 근무일 전체 조회 (대표 인력번호 기준)
+    public List<Map<String, Object>> DispatchPeopleWorkDays() { return operateMapper.DispatchPeopleWorkDays(); }
+
     // 선택 인력과 동일한 이름·연락처·주민번호의 거래처별 파출명부 및 근무 이력 조회
     public List<Map<String, Object>> DispatchPersonHistory(String memberId) { return operateMapper.DispatchPersonHistory(Map.of("member_id", memberId)); }
 

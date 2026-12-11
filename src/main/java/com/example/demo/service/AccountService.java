@@ -774,6 +774,11 @@ public class AccountService {
 		return iResult;
 	}
 
+	// 요양원 ↔ 주간보호 매핑 목록 조회 (매출마감 저장 시 주간보호 금액을 요양원 손익표로 넘기는 기준)
+	public List<Map<String, Object>> AccountDaycareMappingList() {
+		return accountMapper.AccountDaycareMappingList();
+	}
+
 	// 회계 -> 매출마감/미수잔액 총 미수금액 저장
 	public int AccountBalancePriceSave(Map<String, Object> paramMap) {
 		int iResult = 0;

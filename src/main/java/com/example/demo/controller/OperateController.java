@@ -3100,6 +3100,12 @@ public class OperateController {
         }
     }
 
+    // 인력관리 시트의 날짜 칸에 펼쳐 보일 전체 인력의 실제 파출 근무일을 조회합니다.
+    @GetMapping("/Operate/DispatchPeople/WorkDays")
+    public Map<String, Object> DispatchPeopleWorkDays() {
+        return Map.of("code", 200, "list", operateService.DispatchPeopleWorkDays());
+    }
+
     // 선택한 인력의 파출 이력을 조회합니다.
     @GetMapping("/Operate/DispatchPeople/{memberId}/History")
     public Map<String, Object> DispatchPersonHistory(@PathVariable("memberId") String memberId) {
