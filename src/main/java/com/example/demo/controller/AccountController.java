@@ -1366,6 +1366,14 @@ public class AccountController {
 			return obj.toString();
 		}
 
+		// 요양원 ↔ 주간보호 매핑(tb_account_daycare_mapping): 마감 저장 시 서로의 보전금·주간보호 금액을 요양원 손익표에 반영하는 기준
+		Map<String, String> daycareByAccount = new HashMap<String, String>();
+		Map<String, String> accountByDaycare = new HashMap<String, String>();
+		for (Map<String, Object> mp : accountService.AccountDaycareMappingList()) {
+			daycareByAccount.put(String.valueOf(mp.get("account_id")), String.valueOf(mp.get("daycare_id")));
+			accountByDaycare.put(String.valueOf(mp.get("daycare_id")), String.valueOf(mp.get("account_id")));
+		}
+
 		for (Map<String, Object> param : rows) {
 			// accountDataMap을 사용하여 로직 처리
 			if (param.get("balance_price") != null || param.get("before_price") != null) {
@@ -1380,319 +1388,42 @@ public class AccountController {
 				iResult += accountService.processProfitLoss(param);
 
 				if (iResult > 0) {
-					// 한결일 때..
-					if (param.get("account_id").toString().equals("20250819193455")) {
-						Object objIntegrity = 0;
-						int iIntegrity = 0;
-						objIntegrity = param.getOrDefault("integrity_cost", 0);
-						iIntegrity = (int) objIntegrity;
+					String accountId = param.get("account_id").toString();
 
-						profitMap.put("account_id", "20260122065002");
+					// 주간보호가 매핑된 요양원일 때: 요양원 보전금 + 주간보호 보전금을 요양원 손익표 보전금으로 저장
+					if (daycareByAccount.containsKey(accountId)) {
+						Object objIntegrity = param.getOrDefault("integrity_cost", 0);
+						int iIntegrity = (int) objIntegrity;
+
+						profitMap.put("account_id", daycareByAccount.get(accountId));
 						profitMap.put("year", param.get("year"));
 						profitMap.put("month", param.get("month"));
 
-						int iIntegrity1 = 0;
-						iIntegrity1 = accountService.AccountDeadlineBalanceIntegrityCost(profitMap);
+						int iDaycareIntegrity = accountService.AccountDeadlineBalanceIntegrityCost(profitMap);
 
-						profitMap.put("account_id", "20250819193455");
-						profitMap.put("integrity_cost", iIntegrity + iIntegrity1);
+						profitMap.put("account_id", accountId);
+						profitMap.put("integrity_cost", iIntegrity + iDaycareIntegrity);
 
 						iResult += accountService.processProfitLossV3(profitMap);
 					}
-					// 주간보호 업장 금액 세팅
-					if (param.get("account_id").toString().equals("20260122065002")) { // 한결주간보호는 한결.
+					// 주간보호 업장일 때: 일반·직원 식대를 요양원 손익표 주간일반·주간직원으로, 보전금은 요양원 보전금과 합산해 저장
+					if (accountByDaycare.containsKey(accountId)) {
 						profitMap.put("daycare_cost", param.getOrDefault("basic_cost", 0));
 						profitMap.put("daycare_emp_cost", param.getOrDefault("employ_cost", 0));
 
-						Object objIntegrity = 0;
-						int iIntegrity = 0;
-						objIntegrity = param.getOrDefault("integrity_cost", 0);
-						iIntegrity = (int) objIntegrity;
+						Object objIntegrity = param.getOrDefault("integrity_cost", 0);
+						int iIntegrity = (int) objIntegrity;
 
-						profitMap.put("account_id", "20250819193455");
+						profitMap.put("account_id", accountByDaycare.get(accountId));
 						profitMap.put("year", param.get("year"));
 						profitMap.put("month", param.get("month"));
 
-						int iIntegrity1 = 0;
-						iIntegrity1 = accountService.AccountDeadlineBalanceIntegrityCost(profitMap);
+						int iNursingIntegrity = accountService.AccountDeadlineBalanceIntegrityCost(profitMap);
 
-						profitMap.put("integrity_cost", iIntegrity + iIntegrity1);
-
-						iResult += accountService.processProfitLossV3(profitMap);
-					}
-					// 어르신사랑일 때..
-					if (param.get("account_id").toString().equals("20250819193504")) {
-						Object objIntegrity = 0;
-						int iIntegrity = 0;
-						objIntegrity = param.getOrDefault("integrity_cost", 0);
-						iIntegrity = (int) objIntegrity;
-
-						profitMap.put("account_id", "20260122071337");
-						profitMap.put("year", param.get("year"));
-						profitMap.put("month", param.get("month"));
-
-						int iIntegrity1 = 0;
-						iIntegrity1 = accountService.AccountDeadlineBalanceIntegrityCost(profitMap);
-
-						profitMap.put("account_id", "20250819193504");
-						profitMap.put("integrity_cost", iIntegrity + iIntegrity1);
+						profitMap.put("integrity_cost", iIntegrity + iNursingIntegrity);
 
 						iResult += accountService.processProfitLossV3(profitMap);
 					}
-					if (param.get("account_id").toString().equals("20260122071337")) { // 어르신사랑주간보호는 어르신사랑.
-						profitMap.put("daycare_cost", param.getOrDefault("basic_cost", 0));
-						profitMap.put("daycare_emp_cost", param.getOrDefault("employ_cost", 0));
-
-						Object objIntegrity = 0;
-						int iIntegrity = 0;
-						objIntegrity = param.getOrDefault("integrity_cost", 0);
-						iIntegrity = (int) objIntegrity;
-
-						profitMap.put("account_id", "20250819193504");
-						profitMap.put("year", param.get("year"));
-						profitMap.put("month", param.get("month"));
-
-						int iIntegrity2 = 0;
-						iIntegrity2 = accountService.AccountDeadlineBalanceIntegrityCost(profitMap);
-
-						profitMap.put("integrity_cost", iIntegrity + iIntegrity2);
-
-						iResult += accountService.processProfitLossV3(profitMap);
-					}
-					// 어르신사랑(원주)일 때..
-					if (param.get("account_id").toString().equals("20260831133722")) {
-						Object objIntegrity = 0;
-						int iIntegrity = 0;
-						objIntegrity = param.getOrDefault("integrity_cost", 0);
-						iIntegrity = (int) objIntegrity;
-
-						profitMap.put("account_id", "20261103132839");
-						profitMap.put("year", param.get("year"));
-						profitMap.put("month", param.get("month"));
-
-						int iIntegrity1 = 0;
-						iIntegrity1 = accountService.AccountDeadlineBalanceIntegrityCost(profitMap);
-
-						profitMap.put("account_id", "20260831133722");
-						profitMap.put("integrity_cost", iIntegrity + iIntegrity1);
-
-						iResult += accountService.processProfitLossV3(profitMap);
-					}
-					if (param.get("account_id").toString().equals("20261103132839")) { // 어르신사랑(원주) 주간보호는 어르신사랑(원주).
-						profitMap.put("daycare_cost", param.getOrDefault("basic_cost", 0));
-						profitMap.put("daycare_emp_cost", param.getOrDefault("employ_cost", 0));
-
-						Object objIntegrity = 0;
-						int iIntegrity = 0;
-						objIntegrity = param.getOrDefault("integrity_cost", 0);
-						iIntegrity = (int) objIntegrity;
-
-						profitMap.put("account_id", "20260831133722");
-						profitMap.put("year", param.get("year"));
-						profitMap.put("month", param.get("month"));
-
-						int iIntegrity2 = 0;
-						iIntegrity2 = accountService.AccountDeadlineBalanceIntegrityCost(profitMap);
-
-						profitMap.put("integrity_cost", iIntegrity + iIntegrity2);
-
-						iResult += accountService.processProfitLossV3(profitMap);
-					}
-					// 청평설악일 때..
-					if (param.get("account_id").toString().equals("20250819193603")) {
-						Object objIntegrity = 0;
-						int iIntegrity = 0;
-						objIntegrity = param.getOrDefault("integrity_cost", 0);
-						iIntegrity = (int) objIntegrity;
-
-						profitMap.put("account_id", "20260122071857");
-						profitMap.put("year", param.get("year"));
-						profitMap.put("month", param.get("month"));
-
-						int iIntegrity1 = 0;
-						iIntegrity1 = accountService.AccountDeadlineBalanceIntegrityCost(profitMap);
-
-						profitMap.put("account_id", "20250819193603");
-						profitMap.put("integrity_cost", iIntegrity + iIntegrity1);
-
-						iResult += accountService.processProfitLossV3(profitMap);
-					}
-					if (param.get("account_id").toString().equals("20260122071857")) { // 청평설악 주간보호는 청평설악.
-						profitMap.put("daycare_cost", param.getOrDefault("basic_cost", 0));
-						profitMap.put("daycare_emp_cost", param.getOrDefault("employ_cost", 0));
-
-						Object objIntegrity = 0;
-						int iIntegrity = 0;
-						objIntegrity = param.getOrDefault("integrity_cost", 0);
-						iIntegrity = (int) objIntegrity;
-
-						profitMap.put("account_id", "20250819193603");
-						profitMap.put("year", param.get("year"));
-						profitMap.put("month", param.get("month"));
-
-						int iIntegrity3 = 0;
-						iIntegrity3 = accountService.AccountDeadlineBalanceIntegrityCost(profitMap);
-
-						profitMap.put("integrity_cost", iIntegrity + iIntegrity3);
-
-						iResult += accountService.processProfitLossV3(profitMap);
-					}
-					// 늘사랑(부천)일 때..
-					if (param.get("account_id").toString().equals("20250919162439")) {
-						Object objIntegrity = 0;
-						int iIntegrity = 0;
-						objIntegrity = param.getOrDefault("integrity_cost", 0);
-						iIntegrity = (int) objIntegrity;
-
-						profitMap.put("account_id", "20260122072114");
-						profitMap.put("year", param.get("year"));
-						profitMap.put("month", param.get("month"));
-
-						int iIntegrity1 = 0;
-						iIntegrity1 = accountService.AccountDeadlineBalanceIntegrityCost(profitMap);
-
-						profitMap.put("account_id", "20250919162439");
-						profitMap.put("integrity_cost", iIntegrity + iIntegrity1);
-
-						iResult += accountService.processProfitLossV3(profitMap);
-					}
-					if (param.get("account_id").toString().equals("20260122072114")) { // 늘사랑(부천) 주간보호는 늘사랑부천.
-						profitMap.put("daycare_cost", param.getOrDefault("basic_cost", 0));
-						profitMap.put("daycare_emp_cost", param.getOrDefault("employ_cost", 0));
-
-						Object objIntegrity = 0;
-						int iIntegrity = 0;
-						objIntegrity = param.getOrDefault("integrity_cost", 0);
-						iIntegrity = (int) objIntegrity;
-
-						profitMap.put("account_id", "20250919162439");
-						profitMap.put("year", param.get("year"));
-						profitMap.put("month", param.get("month"));
-
-						int iIntegrity4 = 0;
-						iIntegrity4 = accountService.AccountDeadlineBalanceIntegrityCost(profitMap);
-
-						profitMap.put("integrity_cost", iIntegrity + iIntegrity4);
-
-						iResult += accountService.processProfitLossV3(profitMap);
-					}
-					// 지안일 때..
-					if (param.get("account_id").toString().equals("20250819193620")) {
-						Object objIntegrity = 0;
-						int iIntegrity = 0;
-						objIntegrity = param.getOrDefault("integrity_cost", 0);
-						iIntegrity = (int) objIntegrity;
-
-						profitMap.put("account_id", "20260122072245");
-						profitMap.put("year", param.get("year"));
-						profitMap.put("month", param.get("month"));
-
-						int iIntegrity1 = 0;
-						iIntegrity1 = accountService.AccountDeadlineBalanceIntegrityCost(profitMap);
-
-						profitMap.put("account_id", "20250819193620");
-						profitMap.put("integrity_cost", iIntegrity + iIntegrity1);
-
-						iResult += accountService.processProfitLossV3(profitMap);
-					}
-					if (param.get("account_id").toString().equals("20260122072245")) { // 지안 주간보호는 지안.
-						profitMap.put("daycare_cost", param.getOrDefault("basic_cost", 0));
-						profitMap.put("daycare_emp_cost", param.getOrDefault("employ_cost", 0));
-
-						Object objIntegrity = 0;
-						int iIntegrity = 0;
-						objIntegrity = param.getOrDefault("integrity_cost", 0);
-						iIntegrity = (int) objIntegrity;
-
-						profitMap.put("account_id", "20250819193620");
-						profitMap.put("year", param.get("year"));
-						profitMap.put("month", param.get("month"));
-
-						int iIntegrity5 = 0;
-						iIntegrity5 = accountService.AccountDeadlineBalanceIntegrityCost(profitMap);
-
-						profitMap.put("integrity_cost", iIntegrity + iIntegrity5);
-
-						iResult += accountService.processProfitLossV3(profitMap);
-					}
-					// 사랑의일 때..
-					if (param.get("account_id").toString().equals("20250819193632")) {
-						Object objIntegrity = 0;
-						int iIntegrity = 0;
-						objIntegrity = param.getOrDefault("integrity_cost", 0);
-						iIntegrity = (int) objIntegrity;
-
-						profitMap.put("account_id", "20260122072732");
-						profitMap.put("year", param.get("year"));
-						profitMap.put("month", param.get("month"));
-
-						int iIntegrity1 = 0;
-						iIntegrity1 = accountService.AccountDeadlineBalanceIntegrityCost(profitMap);
-
-						profitMap.put("account_id", "20250819193632");
-						profitMap.put("integrity_cost", iIntegrity + iIntegrity1);
-
-						iResult += accountService.processProfitLossV3(profitMap);
-					}
-					if (param.get("account_id").toString().equals("20260122072732")) { // 사랑의 주간보호는 사랑의.
-						profitMap.put("daycare_cost", param.getOrDefault("basic_cost", 0));
-						profitMap.put("daycare_emp_cost", param.getOrDefault("employ_cost", 0));
-
-						Object objIntegrity = 0;
-						int iIntegrity = 0;
-						objIntegrity = param.getOrDefault("integrity_cost", 0);
-						iIntegrity = (int) objIntegrity;
-
-						profitMap.put("account_id", "20250819193632");
-						profitMap.put("year", param.get("year"));
-						profitMap.put("month", param.get("month"));
-
-						int iIntegrity6 = 0;
-						iIntegrity6 = accountService.AccountDeadlineBalanceIntegrityCost(profitMap);
-
-						profitMap.put("integrity_cost", iIntegrity + iIntegrity6);
-
-						iResult += accountService.processProfitLossV3(profitMap);
-					}
-				}
-				// 사랑복지일 때..
-				if (param.get("account_id").toString().equals("20250819193615")) {
-					Object objIntegrity = 0;
-					int iIntegrity = 0;
-					objIntegrity = param.getOrDefault("integrity_cost", 0);
-					iIntegrity = (int) objIntegrity;
-
-					profitMap.put("account_id", "20260219024021");
-					profitMap.put("year", param.get("year"));
-					profitMap.put("month", param.get("month"));
-
-					int iIntegrity1 = 0;
-					iIntegrity1 = accountService.AccountDeadlineBalanceIntegrityCost(profitMap);
-
-					profitMap.put("account_id", "20250819193615");
-					profitMap.put("integrity_cost", iIntegrity + iIntegrity1);
-
-					iResult += accountService.processProfitLossV3(profitMap);
-				}
-				if (param.get("account_id").toString().equals("20260219024021")) { // 사랑복지센터는 사랑복지요양원.
-					profitMap.put("daycare_cost", param.getOrDefault("basic_cost", 0));
-					profitMap.put("daycare_emp_cost", param.getOrDefault("employ_cost", 0));
-
-					Object objIntegrity = 0;
-					int iIntegrity = 0;
-					objIntegrity = param.getOrDefault("integrity_cost", 0);
-					iIntegrity = (int) objIntegrity;
-
-					profitMap.put("account_id", "20250819193615");
-					profitMap.put("year", param.get("year"));
-					profitMap.put("month", param.get("month"));
-
-					int iIntegrity6 = 0;
-					iIntegrity6 = accountService.AccountDeadlineBalanceIntegrityCost(profitMap);
-
-					profitMap.put("integrity_cost", iIntegrity + iIntegrity6);
-
-					iResult += accountService.processProfitLossV3(profitMap);
 				}
 
 				if (param.get("account_id").toString().equals("20260122072529")) { // 인천강남일 때, 강남의 일반,직원,생계 각각 2로 세팅.

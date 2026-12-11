@@ -193,6 +193,8 @@ public interface OperateMapper {
     int DispatchAgencyUnusedReasonUpdate(Map<String, Object> row);
     // 인력 마스터와 파출명부의 인력을 통합 조회합니다.
     List<Map<String, Object>> DispatchPeopleList(Map<String, Object> params);
+    // 인력관리 시트 날짜별 행에 쓰는 동일인별 실제 파출 근무일 전체를 조회합니다.
+    List<Map<String, Object>> DispatchPeopleWorkDays();
     // 인력의 업장별 명부 등록과 근무 이력을 조회합니다.
     List<Map<String, Object>> DispatchPersonHistory(Map<String, Object> params);
     // 인력 식별자로 등록 정보를 조회합니다.

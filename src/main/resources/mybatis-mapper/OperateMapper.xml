@@ -2557,16 +2557,10 @@
 		</if>
 		WHERE a.account_id NOT IN
  		(
- 			20260122065002,
-			20260122071337,
-			20260122071857,
-			20260122072114,
-			20260122072245,
-			20260122072529,
-			20261103132839,
-			20260122072732,
-			20260219024021 -- 사랑복지센터: 식수/예산을 사랑복지요양원(20250819193615)에 통합 운영 중이라 예산관리 화면에서 제외
+			20260122072529
  		)
+		-- 주간보호 업장(tb_account_daycare_mapping.daycare_id)은 목록에서 제외
+		AND a.account_id NOT IN (SELECT daycare_id FROM tb_account_daycare_mapping)
  		AND a.del_yn = 'N'
  		<if test='account_id !=null'>
 			AND a.account_id = #{account_id}
@@ -2659,15 +2653,10 @@
 				WHERE a.del_yn = 'N'
 				AND a.account_id NOT IN
 				(
-					20260122065002,
-					20260122071337,
-					20260122071857,
-					20260122072114,
-					20260122072245,
-					20260122072529,
-					20261103132839,
-					20260122072732
+					20260122072529
 				)
+				-- 주간보호 업장(tb_account_daycare_mapping.daycare_id)은 목록에서 제외
+				AND a.account_id NOT IN (SELECT daycare_id FROM tb_account_daycare_mapping)
 				<if test='account_id != null'>
 					AND a.account_id = #{account_id}
 				</if>
@@ -3455,15 +3444,10 @@
 			FROM tb_account a
 			WHERE a.del_yn = 'N'
 			  AND a.account_id NOT IN (
-				20260122065002,
-				20260122071337,
-				20260122071857,
-				20260122072114,
-				20260122072245,
-				20260122072529,
-				20261103132839,
-				20260122072732
+				20260122072529
 			  )
+			  -- 주간보호 업장(tb_account_daycare_mapping.daycare_id)은 목록에서 제외
+			  AND a.account_id NOT IN (SELECT daycare_id FROM tb_account_daycare_mapping)
 			<if test='account_id != null'>
 				AND a.account_id = #{account_id}
 			</if>
@@ -5625,6 +5609,34 @@
  WHERE person_row=1
  ORDER BY last_work DESC, name
  LIMIT 10
+</select>
+
+    <!-- 인력관리 시트의 날짜별 행: 동일인(이름·연락처·주민번호) 묶음별 실제 파출 근무일(type 5) 전체 조회 -->
+    <!-- member_id는 인력관리 목록(DispatchDistinctPeople)과 같은 기준으로 고른 대표 인력번호라 화면에서 인력 행에 바로 연결 -->
+    <select id="DispatchPeopleWorkDays" resultType="map">
+ SELECT CAST(REP.member_id AS CHAR) member_id, R.record_year, R.record_month, R.record_date,
+ A.account_name, NULLIF(SUBSTRING_INDEX(TRIM(A.account_address),' ',2),'') region,
+ R.start_time, R.end_time,
+ <!-- 그달 그 업장 파출등록의 구인처·파출업체와 그날 출근부 비고 -->
+ N.dispatch_account, R.note
+ FROM (<include refid="DispatchIdentityRows" />) N
+ JOIN tb_account_record_dispatch R ON R.account_id=N.account_id AND R.member_id=N.member_id
+  AND R.record_year=N.record_year AND R.record_month=N.record_month AND R.type=5
+ LEFT JOIN tb_account A ON A.account_id=N.account_id
+ <!-- 동일인 묶음별 대표 인력번호 (최신 연월·거래처·인력 ID 순 첫 명부, 인력관리 목록과 같은 순서) -->
+ JOIN (
+  SELECT N2.identity_name, N2.identity_phone, N2.identity_rrn, N2.member_id, ROW_NUMBER() OVER (
+   PARTITION BY N2.identity_name, N2.identity_phone, N2.identity_rrn
+   ORDER BY CAST(N2.record_year AS UNSIGNED) DESC, CAST(N2.record_month AS UNSIGNED) DESC,
+    N2.account_id DESC, N2.member_id DESC, N2.name, N2.phone, N2.rrn
+  ) person_row
+  FROM (<include refid="DispatchIdentityRows" />) N2
+  WHERE IFNULL(N2.del_yn,'N')='N'
+ ) REP ON REP.identity_name=N.identity_name AND REP.identity_phone=N.identity_phone
+  AND REP.identity_rrn=N.identity_rrn AND REP.person_row=1
+ WHERE IFNULL(N.del_yn,'N')='N'
+ ORDER BY REP.member_id, CAST(R.record_year AS UNSIGNED), CAST(R.record_month AS UNSIGNED),
+  CAST(R.record_date AS UNSIGNED), A.account_name
 </select>
 
     <!-- 선택 인력의 이름·정규화 연락처·주민번호가 같은 전체 명부 및 일별 파출 근무(type 5) 이력 조회 -->

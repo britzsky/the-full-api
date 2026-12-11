@@ -41,24 +41,18 @@
  		</if>
  		AND T.account_id not in
  		(
- 			20260122065002,
-			20260122071337,
-			20260122071857,
-			20260122072114,
-			20260122072245,
 			20260122072529,
-			20261103132839,
-			20260122072732,
 			20260126093618,
 			20260126093730,
 			20260126093808,
 			20260127025350,
 			20260127025437,
 			20260127025657,
-			20260219024021,
 			20260831171325,
 			20261208103259
  		)
+ 		-- 주간보호 업장(tb_account_daycare_mapping.daycare_id)은 목록에서 제외
+ 		AND T.account_id NOT IN (SELECT daycare_id FROM tb_account_daycare_mapping)
 	</select>
 
 	<select id="AccountListV2" parameterType="map" resultType="hashmap">
@@ -106,17 +100,11 @@
  		</if>
  		AND T.account_id not in 
  		(
- 			20260122065002,
-			20260122071337,
-			20260122071857,
-			20260122072114,
-			20260122072245,
 			20260122072529,
-			20261103132839,
-			20260122072732,
-			20260219024021,
 			20261208103259
  		)
+ 		-- 주간보호 업장(tb_account_daycare_mapping.daycare_id)은 목록에서 제외
+ 		AND T.account_id NOT IN (SELECT daycare_id FROM tb_account_daycare_mapping)
 	</select>
 	
 	<select id="AccountDirectList" resultType="hashmap">
@@ -1746,7 +1734,14 @@
 		AND month = #{month}
 		AND account_id = #{account_id}
 	</select>
-	
+
+	<!-- 요양원(account_id) ↔ 주간보호(daycare_id) 매핑 목록 조회 -->
+	<select id="AccountDaycareMappingList" resultType="hashmap">
+		SELECT account_id,
+			   daycare_id
+		FROM tb_account_daycare_mapping
+	</select>
+
 	<select id="AccountDepositHistoryList" parameterType="map" resultType="hashmap">
 		SELECT account_id,
 			   year,
@@ -4942,24 +4937,18 @@
 		WHERE IFNULL(del_yn, 'N') = 'N'
 		  AND account_id not in
  		  (
- 			20260122065002,
-			20260122071337,
-			20260122071857,
-			20260122072114,
-			20260122072245,
 			20260122072529,
-			20261103132839,
-			20260122072732,
 			20260126093618,
 			20260126093730,
 			20260126093808,
 			20260127025350,
 			20260127025437,
 			20260127025657,
-			20260219024021,
 			20260831171325,
 			20261208103259
  		  )
+		  -- 주간보호 업장(tb_account_daycare_mapping.daycare_id)은 목록에서 제외
+		  AND account_id NOT IN (SELECT daycare_id FROM tb_account_daycare_mapping)
 		ORDER BY account_name ASC
 	</select>
 
