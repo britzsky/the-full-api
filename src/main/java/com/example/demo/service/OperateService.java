@@ -222,6 +222,11 @@ public class OperateService {
 		return operateMapper.BranchUploadSave(paramMap);
 	}
 
+	// 현장관리 -> 지점업로드 식판 사진에 영양사가 남긴 코멘트 저장 (내용이 비면 코멘트 삭제)
+	public int BranchUploadCommentSave(Map<String, Object> paramMap) {
+		return operateMapper.BranchUploadCommentSave(paramMap);
+	}
+
 	// 근로계약서 -> 계약서 현황 목록 조회
 	public List<Map<String, Object>> ContractList(Map<String, Object> paramMap) {
 		return operateMapper.ContractList(paramMap);

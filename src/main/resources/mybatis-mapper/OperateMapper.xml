@@ -4721,10 +4721,19 @@
 		       DATE_FORMAT(B.menu_reg_dt, '%Y-%m-%d %H:%i') AS menu_reg_dt,
 		       B.plate_file_path,
 		       B.plate_file_name,
-		       DATE_FORMAT(B.plate_reg_dt, '%Y-%m-%d %H:%i') AS plate_reg_dt
+		       DATE_FORMAT(B.plate_reg_dt, '%Y-%m-%d %H:%i') AS plate_reg_dt,
+		       <!-- 영양사가 식판 사진에 남긴 코멘트와 작성자 이름·작성일시 -->
+		       B.plate_comment_type,
+		       B.plate_comment,
+		       B.comment_user_id,
+		       COALESCE(CU.user_name, B.comment_user_id) AS comment_user_name,
+		       DATE_FORMAT(B.comment_reg_dt, '%Y-%m-%d %H:%i') AS comment_reg_dt,
+		       DATE_FORMAT(B.comment_update_dt, '%Y-%m-%d %H:%i') AS comment_update_dt
 		FROM tb_account_branch_upload B
 		LEFT OUTER JOIN tb_account A
 		ON A.account_id = B.account_id
+		LEFT OUTER JOIN tb_user CU
+		ON CU.user_id = B.comment_user_id
 		WHERE B.del_yn = 'N'
 		  AND B.meal_type = '일일'
 		<choose>
@@ -4787,10 +4796,16 @@
 				menu_file_name = NULL,
 				menu_reg_dt = NULL,
 			</if>
+			<!-- 식판 사진을 지우면 그 사진에 남긴 코멘트도 함께 비움 -->
 			<if test="plate_delete == 'Y'.toString()">
 				plate_file_path = NULL,
 				plate_file_name = NULL,
 				plate_reg_dt = NULL,
+				plate_comment_type = NULL,
+				plate_comment = NULL,
+				comment_user_id = NULL,
+				comment_reg_dt = NULL,
+				comment_update_dt = NULL,
 			</if>
 			mod_user_id = #{user_id},
 			mod_dt = CONVERT_TZ(NOW(), '+00:00', '+09:00'),
@@ -4798,6 +4813,22 @@
 			del_yn = IF(menu_file_path IS NULL AND plate_file_path IS NULL, 'Y', 'N'),
 		</trim>
 	</insert>
+
+	<!-- 지점업로드: 영양사가 식판 사진에 남긴 코멘트(구분·내용)와 작성자·등록/수정일시 저장 (식판 사진이 있는 행만, 내용을 비우면 코멘트 삭제) -->
+	<!-- 등록일시는 처음 작성할 때만 기록, 수정일시는 저장할 때마다 갱신, 사용자ID는 마지막으로 저장한 사람 -->
+	<update id="BranchUploadCommentSave" parameterType="map">
+		UPDATE tb_account_branch_upload
+		SET plate_comment_type      = NULLIF(#{plate_comment_type}, ''),
+		    plate_comment           = NULLIF(#{plate_comment}, ''),
+		    comment_user_id   = IF(NULLIF(#{plate_comment}, '') IS NULL, NULL, #{user_id}),
+		    comment_reg_dt    = IF(NULLIF(#{plate_comment}, '') IS NULL, NULL, IFNULL(comment_reg_dt, CONVERT_TZ(NOW(), '+00:00', '+09:00'))),
+		    comment_update_dt = IF(NULLIF(#{plate_comment}, '') IS NULL, NULL, CONVERT_TZ(NOW(), '+00:00', '+09:00'))
+		WHERE account_id = #{account_id}
+		  AND meal_date = #{meal_date}
+		  AND meal_type = #{meal_type}
+		  AND del_yn = 'N'
+		  AND plate_file_path IS NOT NULL
+	</update>
 
 	<!-- ══════════════════════════════════════════════════════════════════
 	     근로계약서 (tb_account_contract)

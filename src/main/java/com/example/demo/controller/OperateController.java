@@ -658,6 +658,57 @@ public class OperateController {
     }
 
     /*
+     * part : 운영
+     * method : BranchUploadCommentSave
+     * comment : 현장관리 -> 지점업로드 식판 사진에 영양사가 남기는 코멘트 저장
+     *           (구분: 테마특식·메뉴개발·기타, 내용 최대 1000자, 구분·내용을 모두 비우면 코멘트 삭제, 식판 사진이 있는 날만 저장)
+     */
+    @PostMapping("Operate/BranchUploadCommentSave")
+    public String BranchUploadCommentSave(@RequestBody Map<String, Object> paramMap) {
+        JsonObject obj = new JsonObject();
+
+        // 요청값 (null은 빈 문자열로 맞춤)
+        String accountId = paramMap.get("account_id") == null ? "" : String.valueOf(paramMap.get("account_id")).trim();
+        String mealDate = paramMap.get("meal_date") == null ? "" : String.valueOf(paramMap.get("meal_date")).trim();
+        String mealType = paramMap.get("meal_type") == null ? "" : String.valueOf(paramMap.get("meal_type")).trim();
+        String commentType = paramMap.get("plate_comment_type") == null ? "" : String.valueOf(paramMap.get("plate_comment_type")).trim();
+        String comment = paramMap.get("plate_comment") == null ? "" : String.valueOf(paramMap.get("plate_comment")).trim();
+
+        // 거래처·급식일자·구분은 한 건을 구분하는 필수값
+        if (accountId.isEmpty() || mealDate.isEmpty() || !"일일".equals(mealType)) {
+            obj.addProperty("code", 400);
+            obj.addProperty("message", "거래처, 급식일자, 구분을 확인해 주세요.");
+            return obj.toString();
+        }
+        // 코멘트가 있으면 구분은 정해진 3가지 중 하나, 내용은 1000자 이내
+        if (!comment.isEmpty() && !List.of("테마특식", "메뉴개발", "기타").contains(commentType)) {
+            obj.addProperty("code", 400);
+            obj.addProperty("message", "코멘트 구분을 선택해 주세요.");
+            return obj.toString();
+        }
+        if (comment.length() > 1000) {
+            obj.addProperty("code", 400);
+            obj.addProperty("message", "코멘트는 1000자까지 입력할 수 있습니다.");
+            return obj.toString();
+        }
+
+        paramMap.put("plate_comment_type", comment.isEmpty() ? "" : commentType);
+        paramMap.put("plate_comment", comment);
+
+        int iResult = operateService.BranchUploadCommentSave(paramMap);
+
+        if (iResult > 0) {
+            obj.addProperty("code", 200);
+            obj.addProperty("message", "성공");
+        } else {
+            obj.addProperty("code", 400);
+            obj.addProperty("message", "식판 사진이 등록된 날에만 코멘트를 남길 수 있습니다.");
+        }
+
+        return obj.toString();
+    }
+
+    /*
      * part : 인사
      * method : ContractList
      * comment : 근로계약서 -> 계약서 현황 목록 조회 (account_id, status, name 조건, 삭제 건 제외)

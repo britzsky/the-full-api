@@ -34,6 +34,7 @@ public interface OperateMapper {
 	int HygieneSave(Map<String, Object> paramMap);												// 급식사업부 -> 운영관리 -> 위생관리 저장
 	List<Map<String, Object>> BranchUploadList(Map<String, Object> paramMap);					// 현장관리 -> 지점업로드 월별 식단표·식판 사진 조회
 	int BranchUploadSave(Map<String, Object> paramMap);											// 현장관리 -> 지점업로드 식단표/식판 사진 경로 저장
+	int BranchUploadCommentSave(Map<String, Object> paramMap);									// 현장관리 -> 지점업로드 식판 사진 코멘트 저장
 	List<Map<String, Object>> ContractList(Map<String, Object> paramMap);						// 인사 -> 근로계약서 현황 목록 조회
 	Map<String, Object> ContractDetail(Map<String, Object> paramMap);							// 인사 -> 근로계약서 1건 상세 조회
 	int ContractInsert(Map<String, Object> paramMap);											// 인사 -> 근로계약서 신규 등록
