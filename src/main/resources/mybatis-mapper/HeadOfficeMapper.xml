@@ -729,7 +729,18 @@
             SELECT C.account_id AS md_account_id,
                    YEAR(C.saleDate) AS md_year,
                    MONTH(C.saleDate) AS md_month,
-                   SUM(IFNULL(P.total, 0) - IFNULL(C.total, 0)) AS margin_diff
+                   SUM(IFNULL(P.total, 0) - IFNULL(C.total, 0)) AS margin_diff,
+                   <!-- 2026-12 이후 입고 전표의 소모품(itemType=2, 예산미포함 제외) 판가 상세 금액 − 원가 상세 금액. 원가 상세에 없는 품목은 차액 0 -->
+                   SUM(CASE WHEN C.saleDate <![CDATA[>=]]> '2026-12-01' THEN IFNULL((
+                        SELECT SUM(IFNULL(D.amount, 0) - IFNULL(DC.amount, 0))
+                        FROM the_full.tb_account_purchase_tally_detail D
+                        JOIN the_full.tb_account_purchase_tally_detail_cost DC
+                          ON DC.sale_id = D.sale_id
+                         AND DC.item_id = D.item_id
+                        WHERE D.sale_id = C.sale_id
+                          AND D.itemType = 2
+                          AND D.budget_yn = 'N'
+                   ), 0) ELSE 0 END) AS supply_diff
             FROM the_full.tb_account_purchase_tally_cost C
             JOIN the_full.tb_account_purchase_tally P
               ON P.sale_id = C.sale_id
@@ -888,8 +899,8 @@
 					        SUM(IFNULL(dishwasher, 0)) AS dishwasher,
 					        SUM(IFNULL(cesco, 0)) AS cesco,
 					        SUM(IFNULL(water_puri, 0)) AS water_puri,
-					        SUM(IFNULL(food_cost, 0)<if test='sale_yn == "Y"'> + IFNULL(MD.margin_diff, 0)</if>) AS food_cost,
-					        SUM(IFNULL(etc_cost, 0)) AS etc_cost,
+					        SUM(IFNULL(food_cost, 0)<if test='sale_yn == "Y"'> + IFNULL(MD.margin_diff, 0) - IFNULL(MD.supply_diff, 0)</if>) AS food_cost,
+					        SUM(IFNULL(etc_cost, 0)<if test='sale_yn == "Y"'> + IFNULL(MD.supply_diff, 0)</if>) AS etc_cost,
 					        SUM(IFNULL(event_cost, 0)) AS event_cost,
 					        SUM(IFNULL(not_budget_cost, 0)) AS not_budget_cost,
 					        SUM(IFNULL(upfront_cost, 0)) AS upfront_cost,
@@ -981,13 +992,16 @@
 					    ifnull(utility_bills,0) as utility_bills,
 					    ifnull(utility_ratio,0) as utility_ratio,
 					    utility_bills_note,
-					    ifnull(food_cost,0)<if test='sale_yn == "Y"'> + IFNULL(MD.margin_diff, 0)</if> as food_cost,
+					    ifnull(food_cost,0)<if test='sale_yn == "Y"'> + IFNULL(MD.margin_diff, 0) - IFNULL(MD.supply_diff, 0)</if> as food_cost,
 					    <choose>
-					        <when test='sale_yn == "Y"'>CASE WHEN IFNULL(MD.margin_diff, 0) = 0 THEN ifnull(food_ratio,0) ELSE ROUND(IFNULL((IFNULL(food_cost, 0) + MD.margin_diff) / NULLIF(sales_total, 0) * 100, 0), 4) END</when>
+					        <when test='sale_yn == "Y"'>CASE WHEN IFNULL(MD.margin_diff, 0) = 0 AND IFNULL(MD.supply_diff, 0) = 0 THEN ifnull(food_ratio,0) ELSE ROUND(IFNULL((IFNULL(food_cost, 0) + IFNULL(MD.margin_diff, 0) - IFNULL(MD.supply_diff, 0)) / NULLIF(sales_total, 0) * 100, 0), 4) END</when>
 					        <otherwise>ifnull(food_ratio,0)</otherwise>
 					    </choose> as food_ratio,
-					    ifnull(etc_cost,0) as etc_cost,
-					    ifnull(etc_ratio,0) as etc_ratio,
+					    ifnull(etc_cost,0)<if test='sale_yn == "Y"'> + IFNULL(MD.supply_diff, 0)</if> as etc_cost,
+					    <choose>
+					        <when test='sale_yn == "Y"'>CASE WHEN IFNULL(MD.supply_diff, 0) = 0 THEN ifnull(etc_ratio,0) ELSE ROUND(IFNULL((IFNULL(etc_cost, 0) + MD.supply_diff) / NULLIF(sales_total, 0) * 100, 0), 4) END</when>
+					        <otherwise>ifnull(etc_ratio,0)</otherwise>
+					    </choose> as etc_ratio,
 					    ifnull(estimate_total,0) as estimate_total,
 					    ifnull(estimate_total_ratio,0) as estimate_total_ratio,
 					    ifnull(dispatch_cost,0) as dispatch_cost,
@@ -1191,8 +1205,8 @@
 				        SUM(IFNULL(dishwasher, 0)) AS dishwasher,
 				        SUM(IFNULL(cesco, 0)) AS cesco,
 				        SUM(IFNULL(water_puri, 0)) AS water_puri,
-				        SUM(IFNULL(food_cost, 0)<if test='sale_yn == "Y"'> + IFNULL(MD.margin_diff, 0)</if>) AS food_cost,
-				        SUM(IFNULL(etc_cost, 0)) AS etc_cost,
+				        SUM(IFNULL(food_cost, 0)<if test='sale_yn == "Y"'> + IFNULL(MD.margin_diff, 0) - IFNULL(MD.supply_diff, 0)</if>) AS food_cost,
+				        SUM(IFNULL(etc_cost, 0)<if test='sale_yn == "Y"'> + IFNULL(MD.supply_diff, 0)</if>) AS etc_cost,
 				        SUM(IFNULL(event_cost, 0)) AS event_cost,
 				        SUM(IFNULL(not_budget_cost, 0)) AS not_budget_cost,
 				        SUM(IFNULL(upfront_cost, 0)) AS upfront_cost,
@@ -1286,13 +1300,16 @@
 				    ifnull(utility_bills,0) as utility_bills,
 				    ifnull(utility_ratio,0) as utility_ratio,
 				    utility_bills_note,
-				    ifnull(food_cost,0)<if test='sale_yn == "Y"'> + IFNULL(MD.margin_diff, 0)</if> as food_cost,
+				    ifnull(food_cost,0)<if test='sale_yn == "Y"'> + IFNULL(MD.margin_diff, 0) - IFNULL(MD.supply_diff, 0)</if> as food_cost,
 				    <choose>
-				        <when test='sale_yn == "Y"'>CASE WHEN IFNULL(MD.margin_diff, 0) = 0 THEN ifnull(food_ratio,0) ELSE ROUND(IFNULL((IFNULL(food_cost, 0) + MD.margin_diff) / NULLIF(sales_total, 0) * 100, 0), 4) END</when>
+				        <when test='sale_yn == "Y"'>CASE WHEN IFNULL(MD.margin_diff, 0) = 0 AND IFNULL(MD.supply_diff, 0) = 0 THEN ifnull(food_ratio,0) ELSE ROUND(IFNULL((IFNULL(food_cost, 0) + IFNULL(MD.margin_diff, 0) - IFNULL(MD.supply_diff, 0)) / NULLIF(sales_total, 0) * 100, 0), 4) END</when>
 				        <otherwise>ifnull(food_ratio,0)</otherwise>
 				    </choose> as food_ratio,
-				    ifnull(etc_cost,0) as etc_cost,
-				    ifnull(etc_ratio,0) as etc_ratio,
+				    ifnull(etc_cost,0)<if test='sale_yn == "Y"'> + IFNULL(MD.supply_diff, 0)</if> as etc_cost,
+				    <choose>
+					        <when test='sale_yn == "Y"'>CASE WHEN IFNULL(MD.supply_diff, 0) = 0 THEN ifnull(etc_ratio,0) ELSE ROUND(IFNULL((IFNULL(etc_cost, 0) + MD.supply_diff) / NULLIF(sales_total, 0) * 100, 0), 4) END</when>
+					        <otherwise>ifnull(etc_ratio,0)</otherwise>
+					    </choose> as etc_ratio,
 				    ifnull(estimate_total,0) as estimate_total,
 				    ifnull(estimate_total_ratio,0) as estimate_total_ratio,
 				    ifnull(dispatch_cost,0) as dispatch_cost,
@@ -1498,8 +1515,8 @@
 		        SUM(IFNULL(dishwasher, 0)) AS dishwasher,
 		        SUM(IFNULL(cesco, 0)) AS cesco,
 		        SUM(IFNULL(water_puri, 0)) AS water_puri,
-		        SUM(IFNULL(food_cost, 0)<if test='sale_yn == "Y"'> + IFNULL(MD.margin_diff, 0)</if>) AS food_cost,
-		        SUM(IFNULL(etc_cost, 0)) AS etc_cost,
+		        SUM(IFNULL(food_cost, 0)<if test='sale_yn == "Y"'> + IFNULL(MD.margin_diff, 0) - IFNULL(MD.supply_diff, 0)</if>) AS food_cost,
+		        SUM(IFNULL(etc_cost, 0)<if test='sale_yn == "Y"'> + IFNULL(MD.supply_diff, 0)</if>) AS etc_cost,
 		        SUM(IFNULL(event_cost, 0)) AS event_cost,
 		        SUM(IFNULL(not_budget_cost, 0)) AS not_budget_cost,
 		        SUM(IFNULL(upfront_cost, 0)) AS upfront_cost,

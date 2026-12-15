@@ -2450,6 +2450,14 @@
 		   AND budget_yn = 'Y'
 	</select>
 
+	<!-- 회계가 원가 테이블에서 직접 바꾼 상품구분 행 (수집 ID(user_id)가 아닌 mod_id가 남은 행, 재수집 때 상품구분을 되살리는 기준) -->
+	<select id="PurchaseDetailItemTypeKeepList" parameterType="map" resultType="map">
+		SELECT item_id, itemType, mod_id, mod_dt
+		  FROM tb_account_purchase_tally_detail_cost
+		 WHERE sale_id = #{sale_id}
+		   AND IFNULL(mod_id, '') NOT IN ('', #{user_id})
+	</select>
+
 	<!-- 공급사(웰스토리·아워홈) API 호출 전문 저장: 요청 전문(tokenInfo+params)과 결과코드·건수, 실패 시 응답 원문 -->
 	<insert id="SupplierApiLogSave" parameterType="map">
 		INSERT INTO tb_supplier_api_log
@@ -2625,7 +2633,9 @@
 	        note,
 	        budget_yn,
 	        user_id,
-	        reg_dt
+	        reg_dt,
+	        <!-- 회계가 바꾼 상품구분을 되살리는 재수집 저장에서만 수정자·수정일을 함께 넣는다 -->
+	        <if test="keep_mod_id != null">mod_id, mod_dt,</if>
 	    </trim>
 	    VALUES
 	    <trim prefix="(" suffix=")" suffixOverrides=",">
@@ -2642,7 +2652,8 @@
 	        #{note},
 	        IFNULL(NULLIF(#{budget_yn}, ''), 'N'),
 	        #{user_id},
-	        DATE_FORMAT(CONVERT_TZ(NOW(), '+00:00', '+09:00'), '%Y-%m-%d')
+	        DATE_FORMAT(CONVERT_TZ(NOW(), '+00:00', '+09:00'), '%Y-%m-%d'),
+	        <if test="keep_mod_id != null">#{keep_mod_id}, #{keep_mod_dt},</if>
 	    </trim>
 	    ON DUPLICATE KEY UPDATE
 	    <trim suffixOverrides=",">

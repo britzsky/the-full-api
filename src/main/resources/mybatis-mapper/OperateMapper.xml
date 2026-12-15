@@ -138,6 +138,66 @@
 		</if>)
 	</sql>
 
+	<!-- 집계표 조회용 일자별 소모품 금액 테이블(거래처·type별 supply_day_1~31)
+	     - 웰스토리(type 1~4)·아워홈(1042)의 소모품(itemType=2, 예산미포함 제외) 품목 금액을 입고일 기준으로 합산
+	     - 2026-12 이후 조회월만 값이 있고 그 이전 월은 행이 없음(화면에서 0 처리)
+	     - 원가 보기(cost_yn=Y)는 원가 상세, 그 외는 판가 상세 기준 -->
+	<sql id="TallySheetSupplyDayTable">
+		(SELECT P.account_id,
+				P.type,
+				SUM(CASE WHEN DAY(P.saleDate) = 1 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_1,
+				SUM(CASE WHEN DAY(P.saleDate) = 2 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_2,
+				SUM(CASE WHEN DAY(P.saleDate) = 3 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_3,
+				SUM(CASE WHEN DAY(P.saleDate) = 4 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_4,
+				SUM(CASE WHEN DAY(P.saleDate) = 5 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_5,
+				SUM(CASE WHEN DAY(P.saleDate) = 6 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_6,
+				SUM(CASE WHEN DAY(P.saleDate) = 7 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_7,
+				SUM(CASE WHEN DAY(P.saleDate) = 8 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_8,
+				SUM(CASE WHEN DAY(P.saleDate) = 9 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_9,
+				SUM(CASE WHEN DAY(P.saleDate) = 10 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_10,
+				SUM(CASE WHEN DAY(P.saleDate) = 11 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_11,
+				SUM(CASE WHEN DAY(P.saleDate) = 12 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_12,
+				SUM(CASE WHEN DAY(P.saleDate) = 13 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_13,
+				SUM(CASE WHEN DAY(P.saleDate) = 14 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_14,
+				SUM(CASE WHEN DAY(P.saleDate) = 15 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_15,
+				SUM(CASE WHEN DAY(P.saleDate) = 16 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_16,
+				SUM(CASE WHEN DAY(P.saleDate) = 17 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_17,
+				SUM(CASE WHEN DAY(P.saleDate) = 18 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_18,
+				SUM(CASE WHEN DAY(P.saleDate) = 19 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_19,
+				SUM(CASE WHEN DAY(P.saleDate) = 20 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_20,
+				SUM(CASE WHEN DAY(P.saleDate) = 21 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_21,
+				SUM(CASE WHEN DAY(P.saleDate) = 22 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_22,
+				SUM(CASE WHEN DAY(P.saleDate) = 23 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_23,
+				SUM(CASE WHEN DAY(P.saleDate) = 24 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_24,
+				SUM(CASE WHEN DAY(P.saleDate) = 25 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_25,
+				SUM(CASE WHEN DAY(P.saleDate) = 26 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_26,
+				SUM(CASE WHEN DAY(P.saleDate) = 27 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_27,
+				SUM(CASE WHEN DAY(P.saleDate) = 28 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_28,
+				SUM(CASE WHEN DAY(P.saleDate) = 29 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_29,
+				SUM(CASE WHEN DAY(P.saleDate) = 30 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_30,
+				SUM(CASE WHEN DAY(P.saleDate) = 31 THEN IFNULL(D.amount, 0) ELSE 0 END) AS supply_day_31
+			FROM
+			<choose>
+				<when test='cost_yn == "Y"'>tb_account_purchase_tally_cost P
+				JOIN tb_account_purchase_tally_detail_cost D ON D.sale_id = P.sale_id</when>
+				<otherwise>tb_account_purchase_tally P
+				JOIN tb_account_purchase_tally_detail D ON D.sale_id = P.sale_id</otherwise>
+			</choose>
+			WHERE P.type IN (1, 2, 3, 4, 1042)
+			<!-- 단일 거래처 조회면 해당 거래처만, 전체 업장 엑셀(TallySheetAllList)은 account_id가 없어 전체 계산 -->
+			<if test="account_id != null and account_id != ''">
+			AND P.account_id = #{account_id}
+			</if>
+			AND D.itemType = 2
+			AND D.budget_yn = 'N'
+			<![CDATA[
+			AND (#{year} * 100 + #{month}) >= 202612
+			AND P.saleDate >= STR_TO_DATE(CONCAT(#{year}, '-', #{month}, '-01'), '%Y-%m-%d')
+			AND P.saleDate < DATE_ADD(STR_TO_DATE(CONCAT(#{year}, '-', #{month}, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+			]]>
+			GROUP BY P.account_id, P.type)
+	</sql>
+
 	<select id="TallySheetList" parameterType="map" resultType="hashmap">
 		SELECT (SELECT case when add_yn = 'Y' then add_name else name end as name FROM tb_account_mapping WHERE type = amv.type) as name,
 			amv.type,
@@ -176,7 +236,39 @@
 			ifnull(FORMAT(ats.day_28, 0), 0) as day_28,
 			ifnull(FORMAT(ats.day_29, 0), 0) as day_29,
 			ifnull(FORMAT(ats.day_30, 0), 0) as day_30,
-			ifnull(FORMAT(ats.day_31, 0), 0) as day_31
+			ifnull(FORMAT(ats.day_31, 0), 0) as day_31,
+			<!-- 식자재 행 바로 밑 조회용 소모품 행에 쓰는 일자별 소모품 금액(숫자) -->
+			IFNULL(sp.supply_day_1, 0) AS supply_day_1,
+			IFNULL(sp.supply_day_2, 0) AS supply_day_2,
+			IFNULL(sp.supply_day_3, 0) AS supply_day_3,
+			IFNULL(sp.supply_day_4, 0) AS supply_day_4,
+			IFNULL(sp.supply_day_5, 0) AS supply_day_5,
+			IFNULL(sp.supply_day_6, 0) AS supply_day_6,
+			IFNULL(sp.supply_day_7, 0) AS supply_day_7,
+			IFNULL(sp.supply_day_8, 0) AS supply_day_8,
+			IFNULL(sp.supply_day_9, 0) AS supply_day_9,
+			IFNULL(sp.supply_day_10, 0) AS supply_day_10,
+			IFNULL(sp.supply_day_11, 0) AS supply_day_11,
+			IFNULL(sp.supply_day_12, 0) AS supply_day_12,
+			IFNULL(sp.supply_day_13, 0) AS supply_day_13,
+			IFNULL(sp.supply_day_14, 0) AS supply_day_14,
+			IFNULL(sp.supply_day_15, 0) AS supply_day_15,
+			IFNULL(sp.supply_day_16, 0) AS supply_day_16,
+			IFNULL(sp.supply_day_17, 0) AS supply_day_17,
+			IFNULL(sp.supply_day_18, 0) AS supply_day_18,
+			IFNULL(sp.supply_day_19, 0) AS supply_day_19,
+			IFNULL(sp.supply_day_20, 0) AS supply_day_20,
+			IFNULL(sp.supply_day_21, 0) AS supply_day_21,
+			IFNULL(sp.supply_day_22, 0) AS supply_day_22,
+			IFNULL(sp.supply_day_23, 0) AS supply_day_23,
+			IFNULL(sp.supply_day_24, 0) AS supply_day_24,
+			IFNULL(sp.supply_day_25, 0) AS supply_day_25,
+			IFNULL(sp.supply_day_26, 0) AS supply_day_26,
+			IFNULL(sp.supply_day_27, 0) AS supply_day_27,
+			IFNULL(sp.supply_day_28, 0) AS supply_day_28,
+			IFNULL(sp.supply_day_29, 0) AS supply_day_29,
+			IFNULL(sp.supply_day_30, 0) AS supply_day_30,
+			IFNULL(sp.supply_day_31, 0) AS supply_day_31
 		FROM tb_account_mapping_v2 amv  
 		LEFT OUTER JOIN
 		<choose>
@@ -188,6 +280,10 @@
         AND ats.type = amv.type
 		AND ats.count_year = #{year}
 		AND ats.count_month = #{month}
+		<!-- 일자별 소모품 금액(2026-12 이후, 웰스토리·아워홈만 값이 있음) -->
+		LEFT OUTER JOIN <include refid="TallySheetSupplyDayTable"/> sp
+		ON sp.account_id = amv.account_id
+		AND sp.type = amv.type
 		WHERE amv.account_id = #{account_id}
         AND amv.del_yn = 'N'
 		ORDER BY CASE WHEN amv.type IN (1002, 1003) THEN 2 WHEN amv.type IN (1000, 1008) THEN 1 ELSE 0 END asc,
@@ -235,7 +331,39 @@
 			ifnull(FORMAT(ats.day_28, 0), 0) as day_28,
 			ifnull(FORMAT(ats.day_29, 0), 0) as day_29,
 			ifnull(FORMAT(ats.day_30, 0), 0) as day_30,
-			ifnull(FORMAT(ats.day_31, 0), 0) as day_31
+			ifnull(FORMAT(ats.day_31, 0), 0) as day_31,
+			<!-- 식자재 사용금액에서 뺄 일자별 소모품 금액(숫자, 2026-12 이후 웰스토리·아워홈) -->
+			IFNULL(sp.supply_day_1, 0) AS supply_day_1,
+			IFNULL(sp.supply_day_2, 0) AS supply_day_2,
+			IFNULL(sp.supply_day_3, 0) AS supply_day_3,
+			IFNULL(sp.supply_day_4, 0) AS supply_day_4,
+			IFNULL(sp.supply_day_5, 0) AS supply_day_5,
+			IFNULL(sp.supply_day_6, 0) AS supply_day_6,
+			IFNULL(sp.supply_day_7, 0) AS supply_day_7,
+			IFNULL(sp.supply_day_8, 0) AS supply_day_8,
+			IFNULL(sp.supply_day_9, 0) AS supply_day_9,
+			IFNULL(sp.supply_day_10, 0) AS supply_day_10,
+			IFNULL(sp.supply_day_11, 0) AS supply_day_11,
+			IFNULL(sp.supply_day_12, 0) AS supply_day_12,
+			IFNULL(sp.supply_day_13, 0) AS supply_day_13,
+			IFNULL(sp.supply_day_14, 0) AS supply_day_14,
+			IFNULL(sp.supply_day_15, 0) AS supply_day_15,
+			IFNULL(sp.supply_day_16, 0) AS supply_day_16,
+			IFNULL(sp.supply_day_17, 0) AS supply_day_17,
+			IFNULL(sp.supply_day_18, 0) AS supply_day_18,
+			IFNULL(sp.supply_day_19, 0) AS supply_day_19,
+			IFNULL(sp.supply_day_20, 0) AS supply_day_20,
+			IFNULL(sp.supply_day_21, 0) AS supply_day_21,
+			IFNULL(sp.supply_day_22, 0) AS supply_day_22,
+			IFNULL(sp.supply_day_23, 0) AS supply_day_23,
+			IFNULL(sp.supply_day_24, 0) AS supply_day_24,
+			IFNULL(sp.supply_day_25, 0) AS supply_day_25,
+			IFNULL(sp.supply_day_26, 0) AS supply_day_26,
+			IFNULL(sp.supply_day_27, 0) AS supply_day_27,
+			IFNULL(sp.supply_day_28, 0) AS supply_day_28,
+			IFNULL(sp.supply_day_29, 0) AS supply_day_29,
+			IFNULL(sp.supply_day_30, 0) AS supply_day_30,
+			IFNULL(sp.supply_day_31, 0) AS supply_day_31
 		FROM tb_account_mapping_v2 amv
 		JOIN tb_account a ON a.account_id = amv.account_id AND a.del_yn = 'N'
 		LEFT OUTER JOIN
@@ -252,6 +380,9 @@
 		ON abm.account_id = amv.account_id
 		AND abm.year = #{year}
 		AND abm.month = #{month}
+		LEFT OUTER JOIN <include refid="TallySheetSupplyDayTable"/> sp
+		ON sp.account_id = amv.account_id
+		AND sp.type = amv.type
 		WHERE amv.del_yn = 'N'
 		ORDER BY a.account_name ASC, amv.account_id, CASE WHEN amv.type IN (1002, 1003) THEN 2 WHEN amv.type IN (1000, 1008) THEN 1 ELSE 0 END ASC, amv.type ASC
 	</select>
@@ -2494,11 +2625,11 @@
 			   <!-- 원가 보기: 사용금액에서 웰스토리·아워홈 차액을 빼고, 예산부여가 있으면 사용비율을 다시 계산 -->
 			   <when test='cost_yn == "Y"'>
 			   <![CDATA[
-			   CASE WHEN abm.day_use_amount IS NOT NULL AND IFNULL(bd.diff, 0) <> 0
-			   		THEN abm.day_use_amount - bd.diff
+			   CASE WHEN abm.day_use_amount IS NOT NULL AND (IFNULL(bd.diff, 0) <> 0 OR IFNULL(bd.supply_diff, 0) <> 0)
+			   		THEN abm.day_use_amount - (bd.diff - IFNULL(bd.supply_diff, 0))
 			   		ELSE abm.day_use_amount END AS day_use_amount,
-			   CASE WHEN abm.day_use_amount IS NOT NULL AND IFNULL(bd.diff, 0) <> 0 AND abm.budget_grant > 0
-			   		THEN ROUND((abm.day_use_amount - bd.diff) / abm.budget_grant * 100, 2)
+			   CASE WHEN abm.day_use_amount IS NOT NULL AND (IFNULL(bd.diff, 0) <> 0 OR IFNULL(bd.supply_diff, 0) <> 0) AND abm.budget_grant > 0
+			   		THEN ROUND((abm.day_use_amount - (bd.diff - IFNULL(bd.supply_diff, 0))) / abm.budget_grant * 100, 2)
 			   		ELSE abm.use_ratio END AS use_ratio,
 			   ]]>
 			   </when>
@@ -2513,9 +2644,9 @@
 			   <!-- 원가 보기: 일 사용비율 = 원가 사용금액 / 일 예산(일 예산 0이면 0) -->
 			   <when test='cost_yn == "Y"'>
 			   <![CDATA[
-			   CASE WHEN abm.day_use_amount IS NOT NULL AND IFNULL(bd.diff, 0) <> 0 AND abm.budget_grant > 0
+			   CASE WHEN abm.day_use_amount IS NOT NULL AND (IFNULL(bd.diff, 0) <> 0 OR IFNULL(bd.supply_diff, 0) <> 0) AND abm.budget_grant > 0
 			   		THEN CASE WHEN IFNULL(abm.day_budget, 0) = 0 THEN 0
-			   				  ELSE ROUND((abm.day_use_amount - bd.diff) / abm.day_budget * 100, 2) END
+			   				  ELSE ROUND((abm.day_use_amount - (bd.diff - IFNULL(bd.supply_diff, 0))) / abm.day_budget * 100, 2) END
 			   		ELSE abm.day_use_ratio END AS day_use_ratio,
 			   ]]>
 			   </when>
@@ -2528,9 +2659,19 @@
 			   abm.first_sales,
 			   -- 소모품 예산/누계 (tb_account_supplies_budget 별도 테이블 JOIN)
 			   IFNULL(asb.supplies_budget, 0)     AS supplies_budget,
+			   <choose>
+			   <!-- 판가 보기: 소모품 사용액(원가 기준 저장값)에 판가-원가 소모품 차액을 반영해 판가로 표시, 잔액·누계도 같은 차액만큼 조정 -->
+			   <when test='cost_yn != "Y"'>
+			   IFNULL(asb.supplies_used, 0) + IFNULL(sd.month_diff, 0)             AS supplies_used,
+			   IFNULL(asb.supplies_remaining, 0) - IFNULL(sd.month_diff, 0)        AS supplies_remaining,
+			   IFNULL(asb.supplies_cumulative, 0) - IFNULL(sd.cum_diff, 0)         AS supplies_cumulative,
+			   </when>
+			   <otherwise>
 			   IFNULL(asb.supplies_used, 0)       AS supplies_used,
 			   IFNULL(asb.supplies_remaining, 0)  AS supplies_remaining,
 			   IFNULL(asb.supplies_cumulative, 0) AS supplies_cumulative,
+			   </otherwise>
+			   </choose>
 			   -- 2026-12-03 이벤트비용 주석처리: 이벤트는 별도 예산 없이 식자재 비용에서 처리
 			   -- IFNULL(asb.event_budget, 0)        AS event_budget,
 			   -- IFNULL(asb.event_used, 0)          AS event_used,
@@ -2554,11 +2695,68 @@
 		ON asb.account_id = a.account_id
 		AND asb.year  = #{year}
 		AND asb.month = LPAD(#{month}, 2, '0')
+		<if test='cost_yn != "Y"'>
+		-- 판가 보기: 거래처별 소모품(itemType=2, 예산미포함 제외) 판가-원가 차액. month_diff는 조회월, cum_diff는 2026-12-01부터 조회월 말까지 누계
+		-- 손익표 etc_cost에 잡히는 범위(식재료 매핑 type 1~4·1042)와 같게 맞춤
+		LEFT OUTER JOIN (
+			SELECT C.account_id,
+				SUM(CASE WHEN C.saleDate <![CDATA[>=]]> STR_TO_DATE(CONCAT(#{year}, '-', #{month}, '-01'), '%Y-%m-%d') THEN IFNULL((
+					SELECT SUM(IFNULL(D.amount, 0) - IFNULL(DC.amount, 0))
+					FROM tb_account_purchase_tally_detail D
+					JOIN tb_account_purchase_tally_detail_cost DC
+					ON DC.sale_id = D.sale_id
+					AND DC.item_id = D.item_id
+					WHERE D.sale_id = C.sale_id
+					AND D.itemType = 2
+					AND D.budget_yn = 'N'
+				), 0) ELSE 0 END) AS month_diff,
+				SUM(IFNULL((
+					SELECT SUM(IFNULL(D.amount, 0) - IFNULL(DC.amount, 0))
+					FROM tb_account_purchase_tally_detail D
+					JOIN tb_account_purchase_tally_detail_cost DC
+					ON DC.sale_id = D.sale_id
+					AND DC.item_id = D.item_id
+					WHERE D.sale_id = C.sale_id
+					AND D.itemType = 2
+					AND D.budget_yn = 'N'
+				), 0)) AS cum_diff
+			FROM tb_account_purchase_tally_cost C
+			JOIN tb_account_purchase_tally P
+			ON P.sale_id = C.sale_id
+			JOIN tb_account_mapping_v2 MV
+			ON MV.account_id = C.account_id
+			AND MV.type = C.type
+			JOIN tb_account_mapping M
+			ON M.type = C.type
+			AND M.account_type = 0
+			WHERE C.type IN (1, 2, 3, 4, 1042)
+			<![CDATA[
+			AND C.saleDate >= '2026-12-01'
+			AND C.saleDate < DATE_ADD(STR_TO_DATE(CONCAT(#{year}, '-', #{month}, '-01'), '%Y-%m-%d'), INTERVAL 1 MONTH)
+			]]>
+			<if test='account_id !=null'>
+			AND C.account_id = #{account_id}
+			</if>
+			GROUP BY C.account_id
+		) sd
+		ON sd.account_id = a.account_id
+		</if>
 		<if test='cost_yn == "Y"'>
 		-- 원가 보기: 거래처별 해당 연월 웰스토리(type 1~4)·아워홈(1042) 판가-원가 차액 합계(매핑 무관)
 		LEFT OUTER JOIN (
 			SELECT P.account_id,
-				SUM(P.total - C.total) AS diff
+				SUM(P.total - C.total) AS diff,
+				-- 2026-12 이후 입고 전표의 소모품(itemType=2, 예산미포함 제외) 판가 상세 − 원가 상세 금액. 식자재 예산 사용금액에서 이미 빠진 몫이라 diff에서 되돌려 줌
+				SUM(CASE WHEN P.saleDate <![CDATA[>=]]> '2026-12-01' THEN IFNULL((
+					SELECT SUM(IFNULL(D.amount, 0) - IFNULL(DC.amount, 0))
+					FROM tb_account_purchase_tally_detail D
+					JOIN tb_account_purchase_tally_detail_cost DC
+					ON DC.sale_id = D.sale_id
+					AND DC.item_id = D.item_id
+					WHERE D.sale_id = P.sale_id
+					AND D.itemType = 2
+					AND D.budget_yn = 'N'
+				), 0) ELSE 0 END) AS supply_diff
 			FROM tb_account_purchase_tally_cost C
 			JOIN tb_account_purchase_tally P
 			ON P.sale_id = C.sale_id

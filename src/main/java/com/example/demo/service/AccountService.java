@@ -1530,6 +1530,10 @@ public class AccountService {
 		// 0) 회계에서 예산미포함(Y)으로 표시한 품목은 재수집 뒤에도 Y로 남긴다 (item_id는 재수집해도 같은 값)
 		java.util.Set<Integer> budgetExcludedIds = new java.util.HashSet<>(
 				accountMapper.PurchaseDetailBudgetExcludedItemIds(master));
+		// 0-1) 회계가 원가 테이블에서 직접 바꾼 상품구분은 재수집 뒤에도 유지한다 (수집 ID가 아닌 mod_id가 남은 행)
+		Map<Integer, Map<String, Object>> keptItemTypes = new HashMap<>();
+		for (Map<String, Object> row : accountMapper.PurchaseDetailItemTypeKeepList(master))
+			keptItemTypes.put(((Number) row.get("item_id")).intValue(), row);
 		// 1) 원가로 저장 (그날 상세는 통째로 교체해 빠진 품목이 남지 않게 한다)
 		master.put("amount_basis", "api");
 		AccountPurchaseSave(master);
@@ -1537,6 +1541,7 @@ public class AccountService {
 		for (Map<String, Object> detail : details) {
 			detail.put("amount_basis", "api");
 			markBudgetExcluded(detail, budgetExcludedIds);
+			keepAccountingItemType(detail, keptItemTypes);
 			AccountPurchaseDetailSave(detail);
 		}
 		// Y 품목이 있으면 master 합계를 Y를 뺀 상세 합계로 다시 맞춘다 (Java 합계에는 Y 품목이 들어 있음)
@@ -1563,6 +1568,7 @@ public class AccountService {
 			accountMapper.PurchaseTallyDetailDeleteBySaleId(saleMaster);
 			for (Map<String, Object> detail : saleDetails) {
 				markBudgetExcluded(detail, budgetExcludedIds);
+				keepAccountingItemType(detail, keptItemTypes);
 				accountMapper.AccountPurchaseDetailSave(detail);
 			}
 			if (!budgetExcludedIds.isEmpty())
@@ -1606,6 +1612,37 @@ public class AccountService {
 			if (saleDetails != null)
 				saleDetails.get(index).put("item_id", distinctId);
 		}
+	}
+
+	// 아워홈 비품 품목명 끝의 [M+6자리] 코드 (예: "A4 복사용지 75g_무림 [M102221]")
+	private static final java.util.regex.Pattern OURHOME_SUPPLY_CODE = java.util.regex.Pattern
+			.compile("\\[M\\d{6}\\]\\s*$");
+
+	// 웰스토리 taxCode가 소모품('CONS' 또는 'CONS(소모품)')인지 판정하는 함수
+	static boolean welstoryIsConsumable(Object taxCode) {
+		return taxCode != null && String.valueOf(taxCode).trim().toUpperCase().startsWith("CONS");
+	}
+
+	// 아워홈 품목이 소모품인지 판정하는 함수: 대분류 '생활용품류'이거나 품목명 끝에 [M+6자리] 코드가 있으면 소모품
+	static boolean ourhomeIsConsumable(String goodnmClass2, String goodnm) {
+		return "생활용품류".equals(goodnmClass2) || (goodnm != null && OURHOME_SUPPLY_CODE.matcher(goodnm).find());
+	}
+
+	// 회계가 직접 바꾼 상품구분(itemType)을 재수집 상세에 되살리는 함수.
+	// kept는 원가 테이블에서 회계 수정자가 남긴 행(item_id 기준)이며, API 분류와 값이 다를 때만 값과 수정자를 detail에 넣는다.
+	static void keepAccountingItemType(Map<String, Object> detail, Map<Integer, Map<String, Object>> kept) {
+		if (kept.isEmpty())
+			return;
+		String itemId = asText(detail.get("item_id"));
+		if (!itemId.matches("-?\\d+"))
+			return;
+		Map<String, Object> row = kept.get(Integer.parseInt(itemId));
+		if (row == null || row.get("itemType") == null
+				|| asText(row.get("itemType")).equals(asText(detail.get("itemType"))))
+			return;
+		detail.put("itemType", row.get("itemType"));
+		detail.put("keep_mod_id", row.get("mod_id"));
+		detail.put("keep_mod_dt", row.get("mod_dt"));
 	}
 
 	// 재수집 상세 1건이 기존 예산미포함(Y) 품목이면 budget_yn='Y'를 넣는 함수
@@ -2540,7 +2577,7 @@ public class AccountService {
 			boolean taxable = welstoryIsTaxable(String.valueOf(line.get("taxCode")));
 			// taxCode='CONS'는 가이드상 "소모품"을 의미 -> itemType(상품구분)을 소모품(2)으로 매핑,
 			// 그 외(Full TAX/No TAX)는 식재료(1)로 간주 (웰스토리는 식자재 발주 API라 '경관식'은 별도 신호가 없어 사용하지 않음)
-			boolean isCons = "CONS".equalsIgnoreCase(String.valueOf(line.get("taxCode")));
+			boolean isCons = welstoryIsConsumable(line.get("taxCode"));
 			long amount = welstoryAsLong(line.get("totAmt"));
 			long lineVat = welstoryAsLong(line.get("vat"));
 			String clientOrd = String.valueOf(line.get("clientOrd"));
@@ -3488,8 +3525,8 @@ public class AccountService {
 			vat += lineVat;
 			tax += lineTax;
 			taxFree += taxable ? 0 : supply;
-			// 아워홈 대분류 '생활용품류'(세제·장갑 등)는 소모품, 나머지는 식재료
-			boolean isCons = "생활용품류".equals(line.path("goodnmClass2").asText());
+			// 아워홈 대분류 '생활용품류'(세제·장갑 등)이거나 품목명 끝에 [M+6자리] 코드가 있는 비품은 소모품, 나머지는 식재료
+			boolean isCons = ourhomeIsConsumable(line.path("goodnmClass2").asText(), line.path("goodnm").asText(""));
 			String ordKey = line.path("ordKeyVal").asText();
 
 			Map<String, Object> detail = new HashMap<>();
