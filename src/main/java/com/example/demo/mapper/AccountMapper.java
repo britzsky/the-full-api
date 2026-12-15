@@ -92,6 +92,7 @@ public interface AccountMapper {
 	List<Map<String, Object>> OurhomeMappedAccountList();												// 아워홈 사업장코드가 매핑된 거래처 목록
 	int PurchaseTallyDetailDeleteBySaleId(Map<String, Object> paramMap);								// 매입집계 상세 sale_id 단위 전체 삭제(아워홈 하루치 교체용)
 	List<Integer> PurchaseDetailBudgetExcludedItemIds(Map<String, Object> paramMap);					// 예산미포함(Y) 품목 item_id 목록(재수집 시 Y 유지용)
+	List<Map<String, Object>> PurchaseDetailItemTypeKeepList(Map<String, Object> paramMap);			// 회계가 바꾼 상품구분 원가 행 목록(재수집 시 상품구분 유지용)
 	int SupplierApiLogSave(Map<String, Object> paramMap);												// 공급사 API 호출 전문 로그 저장(요청 전문·결과코드)
 	Map<String, Object> WelstoryTokenSelect(String clientId);											// 웰스토리 client별 저장된 접근토큰 조회
 	Map<String, Object> WelstoryTokenSelectForUpdate(String clientId);									// 웰스토리 접근토큰 재발급 전 행 잠금 조회
