@@ -90,6 +90,8 @@ public interface OperateMapper {
 	List<Map<String, Object>> AccountDispatchMemberAllList(Map<String, Object> paramMap); 		// 급식사업부 -> 운영->현장관리, 인사->현장관리 -> 파출관리 조회
 	int AccountDispatchMembersSave(Map<String, Object> paramMap);								// 급식사업부 -> 운영->현장관리, 인사->현장관리 -> 파출관리 저장
 	List<Map<String, Object>> AccountDinnersNumberList(Map<String, Object> paramMap); 			// 급식사업부 -> 운영관리 -> 거래처관리 -> 식수현황
+	List<Map<String, Object>> AccountDinnersNumberAllList(Map<String, Object> paramMap); 		// 식수관리 -> 전체 거래처 엑셀용 월별 식수
+	List<Map<String, Object>> AccountEctDietAllList(Map<String, Object> paramMap); 				// 식수관리 -> 전체 거래처 엑셀용 추가 식단가 이름
 	int AccountDinnersNumberSave(Map<String, Object> paramMap);									// 급식사업부 -> 운영관리 -> 거래처관리 -> 식수현황 저장
 	void BudgetTotalSave(Map<String, Object> paramMap);											// 예산 계산 프로시저
 	List<Map<String, Object>> BudgetManageMentList(Map<String, Object> paramMap); 				// 급식사업부 -> 운영관리 -> 예산관리 조회

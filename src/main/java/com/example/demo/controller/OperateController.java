@@ -1950,6 +1950,17 @@ public class OperateController {
 
     /*
      * part : 운영
+     * method : AccountDinnersNumberAllList
+     * comment : 식수관리 엑셀 "거래처 전체" 다운로드용 조회 (year, month)
+     *           응답: { diners: 월 전체 거래처 일자별 식수, extraDiet: 거래처별 추가 식단가 이름 }
+     */
+    @GetMapping("Operate/AccountDinnersNumberAllList")
+    public String AccountDinnersNumberAllList(@RequestParam Map<String, Object> paramMap) {
+        return new Gson().toJson(operateService.AccountDinnersNumberAllList(paramMap));
+    }
+
+    /*
+     * part : 운영
      * method : AccountDinnersNumberSave
      * comment : 급식사업부 -> 운영관리 -> 거래처관리 -> 식수현황 저장
      */

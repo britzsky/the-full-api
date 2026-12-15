@@ -1025,6 +1025,14 @@ public class OperateService {
 		return resultList;
 	}
 
+	// 식수관리 전체 거래처 엑셀: 선택 월 전체 거래처 식수와 거래처별 추가 식단가 이름을 함께 조회
+	public Map<String, Object> AccountDinnersNumberAllList(Map<String, Object> paramMap) {
+		Map<String, Object> result = new HashMap<>();
+		result.put("diners", operateMapper.AccountDinnersNumberAllList(paramMap));
+		result.put("extraDiet", operateMapper.AccountEctDietAllList(paramMap));
+		return result;
+	}
+
 	// 급식사업부 -> 운영관리 -> 거래처관리 -> 식수현황 저장
 	public int AccountDinnersNumberSave(Map<String, Object> paramMap) {
 		int iResult = 0;
