@@ -2169,6 +2169,8 @@
 					  		)
 					  		<!-- 회계팀(department=2) 현장 구매요청서(FP/FR) 전체 조회 -->
 					  		OR (UPPER(CAST(ep.doc_type AS CHAR)) IN ('FP', 'FR') AND lu.department = 2)
+					  		<!-- 지나리 매니저(nr1) 현장 구매요청서(FP/FR) 전체 조회 -->
+					  		OR (UPPER(CAST(ep.doc_type AS CHAR)) IN ('FP', 'FR') AND #{user_id} = 'nr1')
 					  		OR (
 					  			#{user_id} = 'iy1'
 					  			AND EXISTS (
@@ -2322,6 +2324,8 @@
 			  		  		)
 			  		  		<!-- 회계팀(department=2) 현장 구매요청서(FP/FR) 전체 조회 -->
 			  		  		OR (UPPER(CAST(ep.doc_type AS CHAR)) IN ('FP', 'FR') AND lu.department = 2)
+			  		  		<!-- 지나리 매니저(nr1) 현장 구매요청서(FP/FR) 전체 조회 -->
+			  		  		OR (UPPER(CAST(ep.doc_type AS CHAR)) IN ('FP', 'FR') AND #{user_id} = 'nr1')
 			  		  		OR (
 		  			  			#{user_id} = 'iy1'
 		  			  			AND EXISTS (
@@ -2509,6 +2513,8 @@
 			  		  	)
 			  		  	<!-- 회계팀(department=2) 현장 구매요청서(FP/FR) 전체 조회 -->
 			  		  	OR (UPPER(CAST(ep.doc_type AS CHAR)) IN ('FP', 'FR') AND lu.department = 2)
+			  		  	<!-- 지나리 매니저(nr1) 현장 구매요청서(FP/FR) 전체 조회 -->
+			  		  	OR (UPPER(CAST(ep.doc_type AS CHAR)) IN ('FP', 'FR') AND #{user_id} = 'nr1')
 			  		  	OR (
 		  			  		#{user_id} = 'iy1'
 		  			  		AND EXISTS (
@@ -3128,6 +3134,8 @@
 			  		  	)
 			  		  	<!-- 회계팀(department=2) 현장 구매요청서(FP/FR) 전체 조회 -->
 			  		  	OR (UPPER(CAST(ep.doc_type AS CHAR)) IN ('FP', 'FR') AND lu.department = 2)
+			  		  	<!-- 지나리 매니저(nr1) 현장 구매요청서(FP/FR) 전체 조회 -->
+			  		  	OR (UPPER(CAST(ep.doc_type AS CHAR)) IN ('FP', 'FR') AND #{user_id} = 'nr1')
 			  		  	OR (
 		  			  		#{user_id} = 'iy1'
 		  			  		AND EXISTS (

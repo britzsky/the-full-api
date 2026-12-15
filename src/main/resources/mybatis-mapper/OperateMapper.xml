@@ -2303,7 +2303,26 @@
 		AND diner_year = #{year}
 		AND diner_month = #{month}
 	</select>
-	
+
+	<!-- 식수관리 전체 거래처 엑셀: 선택 월의 전체 거래처 일자별 식수 -->
+	<select id="AccountDinnersNumberAllList" parameterType="map" resultType="hashmap">
+		SELECT *
+		FROM tb_account_diners_number
+		WHERE diner_year = #{year}
+		AND diner_month = #{month}
+	</select>
+
+	<!-- 식수관리 전체 거래처 엑셀: 거래처별 추가 식단가 이름(특식 컬럼 머리글) -->
+	<select id="AccountEctDietAllList" parameterType="map" resultType="hashmap">
+		SELECT account_id,
+			   extra_diet1_name,
+			   extra_diet2_name,
+			   extra_diet3_name,
+			   extra_diet4_name,
+			   extra_diet5_name
+		FROM tb_account_info
+	</select>
+
 	<insert id="AccountDinnersNumberSave" parameterType="map">
 		INSERT INTO tb_account_diners_number
     
