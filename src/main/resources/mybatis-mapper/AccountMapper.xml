@@ -5019,11 +5019,20 @@
 		  END AS position_name,
 		  IF(b.user_id IS NULL, 'N', 'Y') AS buyer_yn
 		FROM tb_user u
+		JOIN tb_account_purchase_buyer b
+		       ON b.user_id = u.user_id
+		WHERE IFNULL(u.del_yn, 'N') = 'N'
+		ORDER BY CASE WHEN u.position = 4 THEN 0.5 ELSE u.position END ASC, u.user_name ASC;
+		<!-- 바꾼 방식 : ERP 가입이 되어 있고 tb_account_purchase_buyer 에 INSERT 만 해주면 바로 매핑이 되게끔 변경 -->
+		
+		<!-- 기존 방식 : 부서와 user_id 를 사용하는데 tb_account_purchase_buyer 에서는 user_id 로 관리가 되면 부서조건이 불필요함.
+		FROM tb_user u
 		LEFT JOIN tb_account_purchase_buyer b
 		       ON b.user_id = u.user_id
 		WHERE u.department = 5
 		  AND IFNULL(u.del_yn, 'N') = 'N'
 		ORDER BY CASE WHEN u.position = 4 THEN 0.5 ELSE u.position END ASC, u.user_name ASC
+		-->
 	</select>
 
 	<!-- 현장 -> 구입 업장관리 -> 구매 체크 담당자 전체 삭제 (재등록 전 초기화) -->
