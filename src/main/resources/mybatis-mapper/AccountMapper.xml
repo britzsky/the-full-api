@@ -2707,35 +2707,10 @@
 		       am.name AS type_name,
 		       apt.use_name,
 		       DATE_FORMAT(apt.saleDate, '%Y-%m-%d') as saleDate,
-		<choose>
-			<when test="itemType != null and itemType != '' and itemType != &quot;0&quot;">
-		<!-- 상품구분 필터 시: 그 구분 품목만 화면 상세 규칙(normalizeDetailAmounts → calcMasterTotalsFromDetail)으로 다시 합산한다 -->
-		<!-- 품목 금액 = 수량·단가가 모두 0보다 크면 수량×단가, 아니면 저장 금액. 예산미포함(Y) 품목은 뺀다 -->
-		<!-- 과세(1): 저장 과세·부가세 중 하나라도 NULL이 아니면 저장값, 둘 다 NULL이면 부가세 = FLOOR(금액/11), 과세 = 금액 - 부가세 / 면세(2): 금액 -->
-		<![CDATA[
-		       (SELECT IFNULL(SUM(CASE WHEN IFNULL(d.qty, 0) > 0 AND IFNULL(d.unitPrice, 0) > 0 THEN d.qty * d.unitPrice ELSE IFNULL(d.amount, 0) END), 0)
-		          FROM ${ptdTbl} d
-		         WHERE d.sale_id = apt.sale_id AND d.itemType = #{itemType} AND d.budget_yn <> 'Y') as total,
-		       (SELECT IFNULL(SUM(CASE WHEN d.tax IS NOT NULL OR d.vat IS NOT NULL THEN IFNULL(d.vat, 0)
-		                               ELSE FLOOR((CASE WHEN IFNULL(d.qty, 0) > 0 AND IFNULL(d.unitPrice, 0) > 0 THEN d.qty * d.unitPrice ELSE IFNULL(d.amount, 0) END) / 11) END), 0)
-		          FROM ${ptdTbl} d
-		         WHERE d.sale_id = apt.sale_id AND d.itemType = #{itemType} AND d.budget_yn <> 'Y' AND d.taxType = 1) as vat,
-		       (SELECT IFNULL(SUM(CASE WHEN IFNULL(d.qty, 0) > 0 AND IFNULL(d.unitPrice, 0) > 0 THEN d.qty * d.unitPrice ELSE IFNULL(d.amount, 0) END), 0)
-		          FROM ${ptdTbl} d
-		         WHERE d.sale_id = apt.sale_id AND d.itemType = #{itemType} AND d.budget_yn <> 'Y' AND d.taxType = 2) as taxFree,
-		       (SELECT IFNULL(SUM(CASE WHEN d.tax IS NOT NULL OR d.vat IS NOT NULL THEN IFNULL(d.tax, 0)
-		                               ELSE (CASE WHEN IFNULL(d.qty, 0) > 0 AND IFNULL(d.unitPrice, 0) > 0 THEN d.qty * d.unitPrice ELSE IFNULL(d.amount, 0) END) - FLOOR((CASE WHEN IFNULL(d.qty, 0) > 0 AND IFNULL(d.unitPrice, 0) > 0 THEN d.qty * d.unitPrice ELSE IFNULL(d.amount, 0) END) / 11) END), 0)
-		          FROM ${ptdTbl} d
-		         WHERE d.sale_id = apt.sale_id AND d.itemType = #{itemType} AND d.budget_yn <> 'Y' AND d.taxType = 1) as tax,
-		]]>
-			</when>
-			<otherwise>
 		       ifnull(apt.total, 0) as total,
 		       ifnull(apt.vat, 0) as vat,
 		       ifnull(apt.taxFree, 0) as taxFree,
 		       ifnull(apt.tax, 0) as tax,
-			</otherwise>
-		</choose>
 		       ifnull(apt.totalCash, 0) as totalCash,
 		       ifnull(apt.totalCard, 0) as totalCard,
 		       apt.payType,
@@ -2776,10 +2751,6 @@
         </if>
         <if test="month != null and month != '' and month != '0'">
 	        AND MONTH(apt.saleDate) = CAST(#{month} AS UNSIGNED)
-        </if>
-        <!-- 상품구분 필터 시 그 구분 품목이 하나라도 있는 전표만 -->
-        <if test="itemType != null and itemType != '' and itemType != &quot;0&quot;">
-	        AND EXISTS (SELECT 1 FROM ${ptdTbl} d WHERE d.sale_id = apt.sale_id AND d.itemType = #{itemType})
         </if>
         ORDER BY apt.saleDate ASC, apt.sale_id ASC
 	</select>
@@ -3175,10 +3146,6 @@
 		JOIN ${ptdTbl} aptd
 		ON aptd.sale_id = apt.sale_id
 		WHERE aptd.sale_id = #{sale_id}
-		<!-- 상품구분 필터 시 그 구분 품목만 -->
-		<if test="itemType != null and itemType != '' and itemType != &quot;0&quot;">
-		AND aptd.itemType = #{itemType}
-		</if>
 		ORDER BY apt.saleDate ASC, apt.sale_id ASC, aptd.item_id ASC
 	</select>
 	
@@ -3425,21 +3392,10 @@
 			   DATE_FORMAT(m.payment_dt, '%Y-%m-%d') as payment_dt,
 			   m.use_name,
 			   m.bizNo,
-		<choose>
-			<when test="itemType == '1' or itemType == 1 or itemType == '2' or itemType == 2 or itemType == '3' or itemType == 3">
-			<!-- 상품구분 필터 시: 그 구분 품목만 화면 규칙(calcMasterTotalsFromDetail)으로 합산. 과세(1) 부가세 = 금액/11 0 방향 절사(truncateVatAmount), 과세 = 금액 - 부가세, 면세(2) = 금액 -->
-			   (SELECT IFNULL(SUM(IFNULL(d.amount, 0)), 0) FROM tb_headoffice_corporate_card_payment_detail_list d WHERE d.sale_id = m.sale_id AND d.itemType = #{itemType}) AS total,
-			   (SELECT IFNULL(SUM(TRUNCATE(IFNULL(d.amount, 0) / 11, 0)), 0) FROM tb_headoffice_corporate_card_payment_detail_list d WHERE d.sale_id = m.sale_id AND d.itemType = #{itemType} AND d.taxType = 1) AS vat,
-			   (SELECT IFNULL(SUM(IFNULL(d.amount, 0)), 0) FROM tb_headoffice_corporate_card_payment_detail_list d WHERE d.sale_id = m.sale_id AND d.itemType = #{itemType} AND d.taxType = 2) AS taxFree,
-			   (SELECT IFNULL(SUM(IFNULL(d.amount, 0) - TRUNCATE(IFNULL(d.amount, 0) / 11, 0)), 0) FROM tb_headoffice_corporate_card_payment_detail_list d WHERE d.sale_id = m.sale_id AND d.itemType = #{itemType} AND d.taxType = 1) AS tax,
-			</when>
-			<otherwise>
 			   m.total,
 			   m.vat,
 			   m.taxFree,
 			   m.tax,
-			</otherwise>
-		</choose>
 			   m.totalCard,
 			   m.cardNo,
 			   m.cardBrand,
@@ -3519,10 +3475,6 @@
 		SELECT idx, sale_id, name, qty, amount, unitPrice, taxType, itemType
 		FROM tb_headoffice_corporate_card_payment_detail_list
 		WHERE sale_id = #{sale_id}
-		<!-- 상품구분 필터 시 그 구분 품목만 -->
-		<if test="itemType != null and itemType != '' and itemType != &quot;0&quot;">
-		AND itemType = #{itemType}
-		</if>
 	</select>
 	
 	<insert id="HeadOfficeCorporateCardSave" parameterType="map">
@@ -5077,8 +5029,7 @@
 		FROM tb_user u
 		LEFT JOIN tb_account_purchase_buyer b
 		       ON b.user_id = u.user_id
-		<!-- 운영팀 전체 + 지나리 매니저(nr1)는 부서와 무관하게 구매 체크 담당자 후보로 예외 포함 -->
-		WHERE (u.department = 5 OR u.user_id = 'nr1')
+		WHERE u.department = 5
 		  AND IFNULL(u.del_yn, 'N') = 'N'
 		ORDER BY CASE WHEN u.position = 4 THEN 0.5 ELSE u.position END ASC, u.user_name ASC
 		-->
