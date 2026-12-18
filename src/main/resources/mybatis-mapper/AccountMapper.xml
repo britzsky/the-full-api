@@ -1079,7 +1079,6 @@
 		        T2.water_puri_process_type,
 		        T2.utility_bills_process_type,
 		        T.account_type,
-		        T2.industry_note,
 		        T2.expenses_note,
 		        T2.extra_diet1_name,
 		        T2.extra_diet2_name,
