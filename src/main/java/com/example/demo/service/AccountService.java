@@ -1,6 +1,7 @@
 package com.example.demo.service;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.math.BigDecimal;
@@ -41,6 +42,12 @@ import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -718,6 +725,12 @@ public class AccountService {
 		return accountMapper.AccountDietPriceYearSave(paramMap);
 	}
 
+	// 거래처 -> 거래처상세 -> 전년도 연도별 식단가 보존
+	// 현재값(tb_account_info)을 덮어쓰기 전에 호출: 전년도 이력이 한 행도 없으면 현재값을 전년도 이력으로 복사한다
+	public int AccountDietPriceYearPrevSnapshot(Map<String, Object> paramMap) {
+		return accountMapper.AccountDietPriceYearPrevSnapshot(paramMap);
+	}
+
 	// 거래처 -> 초기투자비용 현재값 조회
 	public List<Map<String, Object>> AccountUpfrontHistoryList(Map<String, Object> paramMap) {
 		List<Map<String, Object>> resultList = new ArrayList<>();
@@ -737,6 +750,130 @@ public class AccountService {
 		int iResult = 0;
 		iResult = accountMapper.insertOrUpdateFile(paramMap);
 		return iResult;
+	}
+
+	// 위탁급식계약서 칸 값(JSON 배열 문자열 또는 예전 단일 경로)을 {path, name, reg_dt} 목록으로 읽는 메서드
+	// 프론트의 파싱 규칙과 동일: 비어 있으면 빈 목록, '['로 시작하는 엄격한 JSON 배열이면 path가 있는 항목만, 그 외는 경로 하나로 취급
+	static List<Map<String, String>> parseContractList(String raw) {
+		List<Map<String, String>> list = new ArrayList<>();
+		String value = raw == null ? "" : raw.trim();
+		if (value.isEmpty()) {
+			return list;
+		}
+		if (value.startsWith("[")) {
+			try {
+				// JSON.parse와 같게 엄격 모드로 읽고, 뒤에 남는 내용이 있으면 실패로 본다
+				JsonReader reader = new JsonReader(new StringReader(value));
+				reader.setLenient(false);
+				JsonElement parsed = new Gson().getAdapter(JsonElement.class).read(reader);
+				if (reader.peek() != JsonToken.END_DOCUMENT) {
+					throw new JsonParseException("trailing data");
+				}
+				if (parsed.isJsonArray()) {
+					for (JsonElement el : parsed.getAsJsonArray()) {
+						if (!el.isJsonObject()) {
+							continue;
+						}
+						String path = contractStr(el.getAsJsonObject(), "path");
+						if (path.isEmpty()) {
+							continue;
+						}
+						String name = contractStr(el.getAsJsonObject(), "name");
+						Map<String, String> item = new LinkedHashMap<>();
+						item.put("path", path);
+						item.put("name", name.isEmpty() ? contractNameFromPath(path) : name);
+						item.put("reg_dt", contractStr(el.getAsJsonObject(), "reg_dt"));
+						list.add(item);
+					}
+					return list;
+				}
+			} catch (IOException | RuntimeException e) {
+				// 배열 JSON이 아니면 아래에서 경로 하나로 처리
+			}
+		}
+		Map<String, String> item = new LinkedHashMap<>();
+		item.put("path", value);
+		item.put("name", contractNameFromPath(value));
+		item.put("reg_dt", "");
+		list.add(item);
+		return list;
+	}
+
+	// JSON 객체에서 문자열 값만 꺼내는 메서드(문자열이 아니거나 없으면 빈 문자열)
+	private static String contractStr(JsonObject obj, String key) {
+		JsonElement v = obj.get(key);
+		if (v != null && v.isJsonPrimitive() && v.getAsJsonPrimitive().isString()) {
+			return v.getAsString();
+		}
+		return "";
+	}
+
+	// 저장 경로에서 업로드 시 붙은 UUID_ 접두를 뺀 파일명을 구하는 메서드
+	private static String contractNameFromPath(String path) {
+		String name = path.substring(path.lastIndexOf('/') + 1);
+		return name.replaceFirst("^[0-9a-fA-F-]{36}_", "");
+	}
+
+	// 계약서 구분 값이 허용된 두 칸 중 하나인지 확인하는 메서드
+	public static boolean isContractType(String contractType) {
+		return "meal_service_contract".equals(contractType) || "daycare_meal_service_contract".equals(contractType);
+	}
+
+	// 거래처의 두 계약서 칸을 읽어 {meal_service_contract: [...], daycare_meal_service_contract: [...]} 형태로 돌려주는 메서드
+	private Map<String, Object> readContractLists(String accountId) {
+		Map<String, Object> param = new HashMap<>();
+		param.put("account_id", accountId);
+		List<Map<String, Object>> rows = accountMapper.AccountBusinessImgList(param);
+		// 행은 있으나 선택 칸이 모두 NULL이면 목록에 null 원소가 오므로 빈 결과와 같게 처리
+		Map<String, Object> row = rows == null || rows.isEmpty() || rows.get(0) == null ? new HashMap<>() : rows.get(0);
+		Map<String, Object> result = new LinkedHashMap<>();
+		for (String key : new String[] { "meal_service_contract", "daycare_meal_service_contract" }) {
+			Object v = row.get(key);
+			result.put(key, parseContractList(v == null ? null : v.toString()));
+		}
+		return result;
+	}
+
+	// 계약서 목록을 JSON 배열 문자열로 저장하는 메서드(빈 목록은 빈 문자열로 저장)
+	private void saveContractList(String accountId, String contractType, List<Map<String, String>> list) {
+		Map<String, Object> param = new HashMap<>();
+		param.put("account_id", accountId);
+		param.put(contractType, list.isEmpty() ? "" : new Gson().toJson(list));
+		accountMapper.insertOrUpdateFile(param);
+	}
+
+	// ponytail: 읽고-고치고-쓰기라 같은 거래처 동시 업로드 시 한쪽이 빠질 수 있음, 문제 되면 SELECT … FOR UPDATE 트랜잭션으로
+	// 새 계약서 항목들을 기존 목록 맨 앞에 순서대로 붙여 저장하고, 두 계약서의 최신 목록을 돌려주는 메서드
+	public Map<String, Object> appendContractFiles(String accountId, String contractType,
+			List<Map<String, String>> newItems) {
+		Map<String, Object> lists = readContractLists(accountId);
+		// 붙일 항목이 없으면 저장하지 않고 현재 목록만 돌려줌(빈 업로드로 행 생성·예전 경로 변환 방지)
+		if (newItems == null || newItems.isEmpty()) {
+			return lists;
+		}
+		@SuppressWarnings("unchecked")
+		List<Map<String, String>> current = (List<Map<String, String>>) lists.get(contractType);
+		List<Map<String, String>> merged = new ArrayList<>(newItems);
+		merged.addAll(current);
+		saveContractList(accountId, contractType, merged);
+		lists.put(contractType, merged);
+		return lists;
+	}
+
+	// ponytail: 읽고-고치고-쓰기라 같은 거래처 동시 업로드 시 한쪽이 빠질 수 있음, 문제 되면 SELECT … FOR UPDATE 트랜잭션으로
+	// 경로가 같은 계약서 항목을 목록에서 빼고 저장하는 메서드(removed: 실제로 뺀 항목이 있었는지)
+	public Map<String, Object> removeContractFile(String accountId, String contractType, String path) {
+		Map<String, Object> lists = readContractLists(accountId);
+		@SuppressWarnings("unchecked")
+		List<Map<String, String>> current = (List<Map<String, String>>) lists.get(contractType);
+		List<Map<String, String>> remained = new ArrayList<>(current);
+		boolean removed = remained.removeIf(item -> item.get("path").equals(path));
+		if (removed) {
+			saveContractList(accountId, contractType, remained);
+		}
+		lists.put(contractType, remained);
+		lists.put("removed", removed);
+		return lists;
 	}
 
 	// 거래처 -> 거래처상세 이미지 조회

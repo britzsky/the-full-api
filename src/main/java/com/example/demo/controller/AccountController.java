@@ -1096,6 +1096,15 @@ public class AccountController {
 			}
 		}
 
+		// 현재값(tb_account_info)을 덮어쓰기 전에, 전년도 연도별 이력이 없으면 지금 현재값을 전년도 이력으로 보존
+		// (해가 바뀐 뒤 첫 저장에서 전년도 식단가·식수인원이 새 연도 값으로 덮여 사라지지 않게 함)
+		if (formData != null && formData.get("account_id") != null) {
+			Map<String, Object> snapshotParam = new HashMap<>();
+			snapshotParam.put("account_id", formData.get("account_id"));
+			snapshotParam.put("user_id", formData.get("user_id"));
+			accountService.AccountDietPriceYearPrevSnapshot(snapshotParam);
+		}
+
 		iResult += accountService.AccountInfoSave(payloadMap);
 
 		// 연도별 식단가 이력 저장: 화면에서 선택한 연도의 식단가 항목(추가 식단가 포함)을 거래처 기준으로 저장
@@ -1191,22 +1200,105 @@ public class AccountController {
 			filePathMap.put("chef_lounge_img", path);
 		}
 
+		// 위탁급식계약서는 칸 하나에 JSON 목록으로 쌓이므로 기존 목록 맨 앞에 붙여 저장
 		if (meal_service_contract != null && !meal_service_contract.isEmpty()) {
-			String path = saveFile(accountId, "meal_service_contract", meal_service_contract);
-			filePathMap.put("meal_service_contract", path);
+			appendContractFile(accountId, "meal_service_contract", meal_service_contract);
 		}
 
 		// 주간보호 함께 운영 거래처의 주간보호 위탁급식계약서
 		if (daycareMealServiceContract != null && !daycareMealServiceContract.isEmpty()) {
-			String path = saveFile(accountId, "daycare_meal_service_contract", daycareMealServiceContract);
-			filePathMap.put("daycare_meal_service_contract", path);
+			appendContractFile(accountId, "daycare_meal_service_contract", daycareMealServiceContract);
 		}
 
 		filePathMap.put("account_id", accountId);
 
-		accountService.insertOrUpdateFile(filePathMap);
+		// 계약서 외 저장할 칸이 있을 때만 반영(account_id만 있으면 UPDATE 절이 비어 SQL 오류)
+		if (filePathMap.size() > 1) {
+			accountService.insertOrUpdateFile(filePathMap);
+		}
 
 		return filePathMap.toString();
+	}
+
+	// 계약서 파일 1개를 저장소에 올리고 해당 계약서 목록 맨 앞에 붙이는 메서드
+	private Map<String, Object> appendContractFile(String accountId, String contractType, MultipartFile file)
+			throws IOException {
+		return appendContractFiles(accountId, contractType, java.util.Collections.singletonList(file));
+	}
+
+	// 계약서 파일 여러 개를 순서대로 저장소에 올리고 해당 계약서 목록 맨 앞에 붙이는 메서드
+	private Map<String, Object> appendContractFiles(String accountId, String contractType, List<MultipartFile> files)
+			throws IOException {
+		String regDt = LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).toString();
+		List<Map<String, String>> newItems = new ArrayList<>();
+		for (MultipartFile file : files) {
+			Map<String, String> item = new java.util.LinkedHashMap<>();
+			item.put("path", saveFile(accountId, contractType, file));
+			String originalName = file.getOriginalFilename();
+			item.put("name", originalName == null ? "" : originalName);
+			item.put("reg_dt", regDt);
+			newItems.add(item);
+		}
+		return accountService.appendContractFiles(accountId, contractType, newItems);
+	}
+
+	/*
+	 * part : 영업
+	 * method : AccountContractFileUpload
+	 * comment : 거래처 -> 거래처 상세 위탁급식계약서 여러 개 업로드 (기존 목록 앞에 추가)
+	 */
+	@PostMapping("Account/AccountContractFileUpload")
+	public ResponseEntity<String> AccountContractFileUpload(
+			@RequestParam("account_id") String accountId,
+			@RequestParam("contract_type") String contractType,
+			@RequestParam(value = "files", required = false) List<MultipartFile> files) throws IOException {
+		if (!AccountService.isContractType(contractType)) {
+			return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+					.contentType(MediaType.APPLICATION_JSON)
+					.body("{\"message\":\"계약서 구분이 올바르지 않습니다.\"}");
+		}
+		List<MultipartFile> validFiles = new ArrayList<>();
+		if (files != null) {
+			for (MultipartFile file : files) {
+				if (file != null && !file.isEmpty()) {
+					validFiles.add(file);
+				}
+			}
+		}
+		if (validFiles.isEmpty()) {
+			return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+					.contentType(MediaType.APPLICATION_JSON)
+					.body("{\"message\":\"업로드할 파일이 없습니다.\"}");
+		}
+		Map<String, Object> result = appendContractFiles(accountId, contractType, validFiles);
+		return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(new Gson().toJson(result));
+	}
+
+	/*
+	 * part : 영업
+	 * method : AccountContractFileDelete
+	 * comment : 거래처 -> 거래처 상세 위탁급식계약서 1개 삭제 (목록에서 빼고 저장소 파일도 삭제)
+	 */
+	@DeleteMapping("Account/AccountContractFileDelete")
+	public ResponseEntity<String> AccountContractFileDelete(
+			@RequestParam("account_id") String accountId,
+			@RequestParam("contract_type") String contractType,
+			@RequestParam("path") String path) {
+		if (!AccountService.isContractType(contractType)) {
+			return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+					.contentType(MediaType.APPLICATION_JSON)
+					.body("{\"message\":\"계약서 구분이 올바르지 않습니다.\"}");
+		}
+		Map<String, Object> result = accountService.removeContractFile(accountId, contractType, path);
+		// 목록에서 실제로 뺀 경우에만 저장소 파일 삭제(실패해도 목록 반영은 유지)
+		if (Boolean.TRUE.equals(result.get("removed")) && fileStorageService != null) {
+			try {
+				fileStorageService.delete(path);
+			} catch (Exception e) {
+				// 파일 삭제 실패는 무시
+			}
+		}
+		return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(new Gson().toJson(result));
 	}
 
 	private String saveFile(String accountId, String type, MultipartFile file) throws IOException {
