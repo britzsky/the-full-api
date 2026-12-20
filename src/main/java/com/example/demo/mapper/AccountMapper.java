@@ -47,6 +47,7 @@ public interface AccountMapper {
 	List<Map<String, Object>>AccountDietPriceHistoryList(Map<String, Object> paramMap);					// 거래처 -> 거래처 상세 -> 식단가 변경내역 조회
 	List<Map<String, Object>> AccountDietPriceYearList(Map<String, Object> paramMap);					// 거래처 -> 거래처 상세 -> 연도별 식단가 최신값 조회
 	int AccountDietPriceYearSave(Map<String, Object> paramMap);											// 거래처 -> 거래처 상세 -> 연도별 식단가 이력 저장
+	int AccountDietPriceYearPrevSnapshot(Map<String, Object> paramMap);									// 거래처 -> 거래처 상세 -> 전년도 이력이 없으면 현재값을 전년도 이력으로 보존
 	int AccountUpfrontHistorySave(Map<String, Object> paramMap);										// 거래처 -> 초기투자비용 변경이력 저장
 	List<Map<String, Object>> AccountUpfrontHistoryList(Map<String, Object> paramMap);					// 거래처 -> 초기투자비용 현재값 조회
 	List<Map<String, Object>> AccountBusinessImgList(Map<String, Object> paramMap); 					// 거래처 -> 거래처 상세 이미지 조회

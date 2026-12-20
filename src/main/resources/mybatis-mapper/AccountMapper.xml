@@ -64,19 +64,36 @@
 			   T.account_headcount,
 			   T.meal_type,
 			   T.del_yn,
-			   T2.full_room,
-			   T2.full_room_daycare,
-			   T2.diet_price,
-			   T2.basic_ceremony,
-			   T2.basic,
-			   T2.ceremony,
-			   T2.normal,
+			   -- 식단가·식수인원은 올해 연도별 이력 값을 우선 쓰고, 이력이 없거나 단가 0·식수 NULL이면 현재값(tb_account_info) 사용
+			   COALESCE(YH.full_room, T2.full_room) AS full_room,
+			   COALESCE(YH.full_room_daycare, T2.full_room_daycare) AS full_room_daycare,
+			   IF(IFNULL(YH.diet_price, 0) = 0, T2.diet_price, YH.diet_price) AS diet_price,
+			   COALESCE(YH.basic_ceremony, T2.basic_ceremony) AS basic_ceremony,
+			   COALESCE(YH.basic, T2.basic) AS basic,
+			   COALESCE(YH.ceremony, T2.ceremony) AS ceremony,
+			   COALESCE(YH.normal, T2.normal) AS normal,
 			   DATE_FORMAT(T2.contract_start, '%Y-%m-%d') as contract_start,
         	   	   DATE_FORMAT(T2.contract_end, '%Y-%m-%d') as contract_end,
 			   TM.daycare_id
 		FROM tb_account T
 		LEFT OUTER JOIN tb_account_info T2
 		ON T.account_id = T2.account_id
+		-- 거래처별 올해(한국시간 기준) 연도별 식단가 이력 중 가장 최근에 저장된 1행
+		LEFT OUTER JOIN (
+			SELECT H.account_id,
+				   H.diet_price,
+				   H.full_room,
+				   H.full_room_daycare,
+				   H.basic_ceremony,
+				   H.basic,
+				   H.ceremony,
+				   H.normal,
+				   ROW_NUMBER() OVER (PARTITION BY H.account_id ORDER BY H.update_dt DESC, H.idx DESC) AS rn
+			FROM tb_account_dietprice_year_history H
+			WHERE H.price_year = DATE_FORMAT(CONVERT_TZ(NOW(), '+00:00', '+09:00'), '%Y')
+		) YH
+		ON YH.account_id = T.account_id
+		AND YH.rn = 1
 		LEFT OUTER JOIN tb_account_daycare_mapping TM
 		ON T.account_id = TM.account_id
 		LEFT OUTER JOIN tb_account_info T3
@@ -1535,7 +1552,7 @@
 		WHERE T.account_id = #{account_id}
 	</select>
 
-	<!-- 거래처 상세 식단가 표: 선택 연도에서 가장 최근에 저장된 식단가 1행 조회 -->
+	<!-- 거래처 상세 식단가 표: 선택 연도에서 가장 최근에 저장된 식단가·식수인원 1행 조회 -->
 	<select id="AccountDietPriceYearList" parameterType="map" resultType="hashmap">
 		SELECT account_id,
 			   price_year,
@@ -1555,7 +1572,18 @@
 			   extra_diet4_price,
 			   extra_diet5_name,
 			   extra_diet5_price,
-			   basic_price
+			   basic_price,
+			   full_room,
+			   full_room_daycare,
+			   basic,
+			   basic_ceremony,
+			   normal,
+			   ceremony,
+			   eat_snack,
+			   eat_snack_count,
+			   eat_employ,
+			   eat_employ_lunch,
+			   eat_employ_dinner
 		FROM tb_account_dietprice_year_history
 		WHERE account_id = #{account_id}
 		  AND price_year = #{price_year}
@@ -1563,10 +1591,12 @@
 		LIMIT 1
 	</select>
 
-	<!-- 연도별 식단가 이력 저장: UNIQUE 키(거래처·연도·식단가 7개·추가 식단가 가격 5개)로 가격이 하나라도 다르면 새 이력 행, 모두 같으면 추가 식단가 이름·사용자·수정일시만 갱신 (빈 숫자 0, 빈 문자 '', 빈 인상시점 1000-01-01) -->
+	<!-- 연도별 식단가 이력 저장: UNIQUE 키(거래처·연도·식단가 7개·추가 식단가 가격 5개)로 가격이 하나라도 다르면 새 이력 행, 모두 같으면 추가 식단가 이름·식수인원·사용자·수정일시만 갱신 (빈 숫자 0, 빈 문자 '', 빈 인상시점 1000-01-01) -->
 	<insert id="AccountDietPriceYearSave" parameterType="map">
 		INSERT INTO tb_account_dietprice_year_history
-		(account_id, price_year, diet_price, elderly, snack, employ, before_diet_price, after_dt, basic_price, extra_diet1_name, extra_diet1_price, extra_diet2_name, extra_diet2_price, extra_diet3_name, extra_diet3_price, extra_diet4_name, extra_diet4_price, extra_diet5_name, extra_diet5_price, user_id, reg_dt, update_dt)
+		(account_id, price_year, diet_price, elderly, snack, employ, before_diet_price, after_dt, basic_price, extra_diet1_name, extra_diet1_price, extra_diet2_name, extra_diet2_price, extra_diet3_name, extra_diet3_price, extra_diet4_name, extra_diet4_price, extra_diet5_name, extra_diet5_price,
+		 full_room, full_room_daycare, basic, basic_ceremony, normal, ceremony, eat_snack, eat_snack_count, eat_employ, eat_employ_lunch, eat_employ_dinner,
+		 user_id, reg_dt, update_dt)
 		VALUES
 		(#{account_id},
 		 #{price_year},
@@ -1587,6 +1617,17 @@
 		 IFNULL(#{extra_diet4_price}, 0),
 		 NULLIF(#{extra_diet5_name}, ''),
 		 IFNULL(#{extra_diet5_price}, 0),
+		 #{full_room},
+		 #{full_room_daycare},
+		 #{basic},
+		 #{basic_ceremony},
+		 #{normal},
+		 #{ceremony},
+		 #{eat_snack},
+		 #{eat_snack_count},
+		 #{eat_employ},
+		 #{eat_employ_lunch},
+		 #{eat_employ_dinner},
 		 #{user_id},
 		 CONVERT_TZ(NOW(), '+00:00', '+09:00'),
 		 CONVERT_TZ(NOW(), '+00:00', '+09:00'))
@@ -1596,8 +1637,74 @@
 		extra_diet3_name = VALUES(extra_diet3_name),
 		extra_diet4_name = VALUES(extra_diet4_name),
 		extra_diet5_name = VALUES(extra_diet5_name),
+		full_room = VALUES(full_room),
+		full_room_daycare = VALUES(full_room_daycare),
+		basic = VALUES(basic),
+		basic_ceremony = VALUES(basic_ceremony),
+		normal = VALUES(normal),
+		ceremony = VALUES(ceremony),
+		eat_snack = VALUES(eat_snack),
+		eat_snack_count = VALUES(eat_snack_count),
+		eat_employ = VALUES(eat_employ),
+		eat_employ_lunch = VALUES(eat_employ_lunch),
+		eat_employ_dinner = VALUES(eat_employ_dinner),
 		user_id = #{user_id},
 		update_dt = CONVERT_TZ(NOW(), '+00:00', '+09:00')
+	</insert>
+
+	<!-- 전년도 연도별 식단가 보존: 상세 저장으로 현재값(tb_account_info)을 덮어쓰기 전에, 전년도(한국시간 기준) 이력이 한 행도 없으면 현재값을 전년도 이력으로 1회 복사
+	     해가 바뀐 뒤 첫 저장에서 전년도 식단가·식수인원이 사라지지 않게 하는 용도 (연도별 이력은 2026년부터 쓰므로 전년도가 2025년 이하면 복사하지 않음) -->
+	<insert id="AccountDietPriceYearPrevSnapshot" parameterType="map">
+		INSERT INTO tb_account_dietprice_year_history
+		(account_id, price_year, diet_price, elderly, snack, employ, before_diet_price, after_dt, basic_price, extra_diet1_name, extra_diet1_price, extra_diet2_name, extra_diet2_price, extra_diet3_name, extra_diet3_price, extra_diet4_name, extra_diet4_price, extra_diet5_name, extra_diet5_price,
+		 full_room, full_room_daycare, basic, basic_ceremony, normal, ceremony, eat_snack, eat_snack_count, eat_employ, eat_employ_lunch, eat_employ_dinner,
+		 user_id, reg_dt, update_dt)
+		SELECT I.account_id,
+			   Y.prev_year,
+			   IFNULL(I.diet_price, 0),
+			   IFNULL(I.elderly, 0),
+			   IFNULL(I.snack, 0),
+			   IFNULL(I.employ, ''),
+			   IFNULL(I.before_diet_price, 0),
+			   IFNULL(I.after_dt, '1000-01-01 00:00:00'),
+			   IFNULL(I.basic_price, 0),
+			   NULLIF(I.extra_diet1_name, ''),
+			   IFNULL(I.extra_diet1_price, 0),
+			   NULLIF(I.extra_diet2_name, ''),
+			   IFNULL(I.extra_diet2_price, 0),
+			   NULLIF(I.extra_diet3_name, ''),
+			   IFNULL(I.extra_diet3_price, 0),
+			   NULLIF(I.extra_diet4_name, ''),
+			   IFNULL(I.extra_diet4_price, 0),
+			   NULLIF(I.extra_diet5_name, ''),
+			   IFNULL(I.extra_diet5_price, 0),
+			   I.full_room,
+			   I.full_room_daycare,
+			   I.basic,
+			   I.basic_ceremony,
+			   I.normal,
+			   I.ceremony,
+			   I.eat_snack,
+			   I.eat_snack_count,
+			   I.eat_employ,
+			   I.eat_employ_lunch,
+			   I.eat_employ_dinner,
+			   #{user_id},
+			   CONVERT_TZ(NOW(), '+00:00', '+09:00'),
+			   CONVERT_TZ(NOW(), '+00:00', '+09:00')
+		FROM tb_account_info I
+		-- 한국시간 기준 전년도 (예: 2027년에 저장하면 '2026')
+		CROSS JOIN (
+			SELECT CAST(CAST(DATE_FORMAT(CONVERT_TZ(NOW(), '+00:00', '+09:00'), '%Y') AS SIGNED) - 1 AS CHAR) AS prev_year
+		) Y
+		WHERE I.account_id = #{account_id}
+		  AND CAST(Y.prev_year AS SIGNED) BETWEEN 2026 AND 9999
+		  AND NOT EXISTS (
+			  SELECT 1
+			  FROM tb_account_dietprice_year_history H
+			  WHERE H.account_id = I.account_id
+				AND H.price_year = Y.prev_year
+		  )
 	</insert>
 
 	<insert id="AccountUpfrontHistorySave" parameterType="map">
