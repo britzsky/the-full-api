@@ -37,9 +37,6 @@ public class UserController {
 	 */
 	@PostMapping("/User/Login")
 	public String Login(@RequestBody HashMap<String, Object> map) {
-		
-		System.out.println(map);
-		
 		Map<String, Object> resultMap = userService.Login(map);
 		JsonObject obj = new JsonObject();
 
@@ -206,9 +203,37 @@ public class UserController {
 		return out;
 	}
 
+	// 직책 코드의 서열을 반환 (작을수록 높음): 대표(0) > 실장(4) > 팀장(1) > 파트장(2) > 매니저(3,5,6,7) > 영양사(8)·미지정
+	static int positionRank(String position) {
+		switch (position) {
+			case "0": return 0;
+			case "4": return 1;
+			case "1": return 2;
+			case "2": return 3;
+			case "3": case "5": case "6": case "7": return 4;
+			case "8": case "": return 5;
+			default: return -1; // 정의되지 않은 코드는 가장 높게 보아 변경을 막는다
+		}
+	}
+
+	// 내 정보 수정 시 구분·부서·승인 여부는 저장된 값으로 고정하고, 본인보다 높은 직책이면 오류 문구를 반환
+	static String applyProfileLimits(Map<String, Object> info, Map<String, Object> saved) {
+		String savedPosition = saved.get("position") == null ? "" : String.valueOf(saved.get("position")).trim();
+		String newPosition = info.get("position") == null ? "" : String.valueOf(info.get("position")).trim();
+		// 저장된 직책이 정의되지 않은 코드면 가장 낮은 직책으로 본다
+		int savedRank = positionRank(savedPosition) < 0 ? 5 : positionRank(savedPosition);
+		if (!newPosition.equals(savedPosition) && positionRank(newPosition) < savedRank) {
+			return "본인 직책보다 높은 직책으로는 변경할 수 없습니다.";
+		}
+		info.put("user_type", saved.get("user_type"));
+		info.put("department", saved.get("department"));
+		info.remove("use_yn");
+		return null;
+	}
+
 	/*
 	 * method : UserRgt
-	 * comment : 사용자 등록
+	 * comment : 회원가입 신규 등록, 내 정보 수정(is_update) 저장
 	 */
 	@PostMapping("/User/UserRgt")
 	public String UserRgt(@RequestBody Map<String, Object> paramMap) {
@@ -233,8 +258,8 @@ public class UserController {
 			String isUpdateRaw = String.valueOf(paramMap.getOrDefault("is_update", "")).trim();
 			boolean isUpdate = "true".equalsIgnoreCase(isUpdateRaw) || "y".equalsIgnoreCase(isUpdateRaw)
 					|| "1".equals(isUpdateRaw);
-			// 신규 사용자 승인 상태 기본값
-			if (!isUpdate && !info.containsKey("use_yn")) {
+			// 회원가입은 요청값과 관계없이 항상 승인 대기 상태로 저장
+			if (!isUpdate) {
 				info.put("use_yn", "N");
 			}
 
@@ -251,6 +276,26 @@ public class UserController {
 				obj.addProperty("code", 400);
 				obj.addProperty("message", "이미 사용 중인 아이디입니다.");
 				return obj.toString();
+			}
+
+			// 내 정보 수정은 저장된 본인 정보를 기준으로 바꿀 수 있는 범위를 제한
+			if (isUpdate) {
+				List<Map<String, Object>> savedList = userService.SelectUserInfo(userIdParam);
+				if (savedList == null || savedList.isEmpty()) {
+					obj.addProperty("code", 400);
+					obj.addProperty("message", "사용자 정보를 확인할 수 없습니다.");
+					return obj.toString();
+				}
+				String limitMessage = applyProfileLimits(info, savedList.get(0));
+				if (limitMessage != null) {
+					obj.addProperty("code", 400);
+					obj.addProperty("message", limitMessage);
+					return obj.toString();
+				}
+				// 상세 정보도 확인한 본인 아이디로만 저장
+				detail.put("user_id", userId);
+				info.put("user_id", userId);
+				userType = String.valueOf(info.get("user_type")).trim();
 			}
 
 			if ("4".equals(userType)) {

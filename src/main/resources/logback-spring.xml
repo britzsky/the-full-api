@@ -31,4 +31,8 @@
 
     <!-- ✅ 특정 패키지만 DEBUG로 보고 싶다면 -->
     <logger name="com.example" level="debug" />
+
+    <!-- 로그인·사용자 등록 쿼리는 비밀번호가 파라미터로 찍히므로 DEBUG 로그를 남기지 않는다 -->
+    <logger name="com.example.demo.mapper.UserMapper.Login" level="info" />
+    <logger name="com.example.demo.mapper.UserMapper.UserRgt" level="info" />
 </configuration>

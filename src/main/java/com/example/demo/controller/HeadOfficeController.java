@@ -64,7 +64,6 @@ public class HeadOfficeController {
 			"gif",
 			"bmp",
 			"webp",
-			"svg",
 			"pdf",
 			"xls",
 			"xlsx"
@@ -1212,6 +1211,13 @@ public class HeadOfficeController {
 				return obj.toString();
 			}
 
+			// DB에 등록된 첨부파일일 때만 저장소 파일을 삭제
+			int deletedCount = headOfficeService.NoticeFileDelete(paramMap);
+			if (deletedCount == 0) {
+				obj.addProperty("code", 404);
+				obj.addProperty("message", "등록된 첨부파일이 아닙니다.");
+				return obj.toString();
+			}
 			if (!imagePathText.isEmpty() && fileStorageService != null) {
 				fileStorageService.delete(imagePathText);
 			}
@@ -1226,7 +1232,6 @@ public class HeadOfficeController {
 				}
 			}
 
-			headOfficeService.NoticeFileDelete(paramMap);
 			obj.addProperty("code", 200);
 			obj.addProperty("message", "삭제 성공");
 		} catch (Exception e) {
@@ -1636,6 +1641,13 @@ public class HeadOfficeController {
 				return obj.toString();
 			}
 
+			// DB에 등록된 첨부파일일 때만 저장소 파일을 삭제
+			int deletedCount = headOfficeService.EducationFileDelete(paramMap);
+			if (deletedCount == 0) {
+				obj.addProperty("code", 404);
+				obj.addProperty("message", "등록된 첨부파일이 아닙니다.");
+				return obj.toString();
+			}
 			if (!imagePathText.isEmpty() && fileStorageService != null) {
 				fileStorageService.delete(imagePathText);
 			}
@@ -1650,7 +1662,6 @@ public class HeadOfficeController {
 				}
 			}
 
-			headOfficeService.EducationFileDelete(paramMap);
 			obj.addProperty("code", 200);
 			obj.addProperty("message", "삭제 성공");
 		} catch (Exception e) {
@@ -2039,6 +2050,13 @@ public class HeadOfficeController {
 				obj.addProperty("message", "evaluation_idx / image_order 파라미터가 필요합니다.");
 				return obj.toString();
 			}
+			// DB에 등록된 첨부파일일 때만 저장소 파일을 삭제
+			int deletedCount = headOfficeService.EvaluationFileDelete(paramMap);
+			if (deletedCount == 0) {
+				obj.addProperty("code", 404);
+				obj.addProperty("message", "등록된 첨부파일이 아닙니다.");
+				return obj.toString();
+			}
 			if (!imagePathText.isEmpty() && fileStorageService != null) {
 				fileStorageService.delete(imagePathText);
 			}
@@ -2052,7 +2070,6 @@ public class HeadOfficeController {
 					}
 				}
 			}
-			headOfficeService.EvaluationFileDelete(paramMap);
 			obj.addProperty("code", 200);
 			obj.addProperty("message", "삭제 성공");
 		} catch (Exception e) {
@@ -2667,11 +2684,13 @@ public class HeadOfficeController {
 				return obj.toString();
 			}
 
-			if (fileStorageService != null) {
+			// DB에 등록된 첨부파일일 때만 저장소 파일을 삭제
+			int iResult = headOfficeService.ElectronicPaymentFileDelete(paramMap);
+			if (iResult > 0 && fileStorageService != null) {
 				fileStorageService.delete(imagePathText);
 			}
 			String targetFileName = Paths.get(imagePathText).getFileName().toString();
-			if (!targetFileName.isEmpty() && fileStorageService == null) {
+			if (iResult > 0 && !targetFileName.isEmpty() && fileStorageService == null) {
 				Path paymentDirPath = resolveElectronicPaymentDirPath(paymentIdText);
 				Path targetPath = paymentDirPath.resolve(targetFileName).normalize();
 				if (targetPath.startsWith(paymentDirPath)) {
@@ -2679,7 +2698,6 @@ public class HeadOfficeController {
 				}
 			}
 
-			int iResult = headOfficeService.ElectronicPaymentFileDelete(paramMap);
 			if (iResult > 0) {
 				obj.addProperty("code", 200);
 				obj.addProperty("message", "파일 삭제 성공");

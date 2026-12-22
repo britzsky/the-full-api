@@ -170,6 +170,10 @@
 		WHERE image_id = #{image_id}
 		AND car_number = #{car_number}
 		AND service_dt = DATE_FORMAT(#{service_dt}, '%Y-%m-%d')
+		<!-- 파일 경로를 받으면 해당 건에 등록된 경로와 같을 때만 삭제 -->
+		<if test="exterior_image != null and exterior_image != ''">
+			AND exterior_image = #{exterior_image}
+		</if>
 	</insert>
 	
 	<insert id="SaveCarFile" parameterType="map">
@@ -325,6 +329,10 @@
 		DELETE FROM tb_account_event_file_management 
 		WHERE event_id = #{event_id}
 		AND image_order = #{image_order}
+		<!-- 파일 경로를 받으면 해당 건에 등록된 경로와 같을 때만 삭제 -->
+		<if test="image_path != null and image_path != ''">
+			AND image_path = #{image_path}
+		</if>
 	</insert>
 	
 	<insert id="EventSave" parameterType="map" useGeneratedKeys="true" keyProperty="event_id">
