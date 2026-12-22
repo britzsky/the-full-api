@@ -13,6 +13,8 @@ import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -43,6 +45,9 @@ import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignReques
 public class S3FileStorageService {
 
     private static final String LEGACY_PREFIX = "/image/";
+    // 브라우저에서 열면 스크립트가 실행될 수 있어 업로드를 막는 확장자
+    private static final Set<String> SCRIPTABLE_EXTENSIONS = Set.of(
+            "html", "htm", "xhtml", "xht", "shtml", "svg", "svgz", "xml", "xsl", "js", "mjs");
 
     private final boolean s3Enabled;
     private final S3Client s3Client;
@@ -74,6 +79,9 @@ public class S3FileStorageService {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("업로드할 파일이 없습니다.");
         }
+        if (isScriptableFile(file.getOriginalFilename(), file.getContentType())) {
+            throw new IllegalStateException("HTML·SVG·XML·JS 파일은 업로드할 수 없습니다.");
+        }
 
         String prefix = Arrays.stream(pathSegments)
                 .map(this::sanitizeSegment)
@@ -104,6 +112,24 @@ public class S3FileStorageService {
             s3Client.putObject(request.build(), RequestBody.fromInputStream(inputStream, file.getSize()));
         }
         return LEGACY_PREFIX + objectKey;
+    }
+
+    // 확장자나 전송된 형식이 스크립트를 실행할 수 있는 종류인지 확인한다.
+    static boolean isScriptableFile(String filename, String contentType) {
+        String name = filename == null ? "" : filename.strip().replaceFirst("[.\\s]+$", "").toLowerCase(Locale.ROOT);
+        if (SCRIPTABLE_EXTENSIONS.contains(name.substring(name.lastIndexOf('.') + 1)) && name.contains(".")) return true;
+        try {
+            return contentType != null && !contentType.isBlank() && isScriptable(MediaType.parseMediaType(contentType));
+        } catch (Exception e) {
+            return false; // 해석할 수 없는 형식은 열람 때 일반 파일로 내려간다
+        }
+    }
+
+    // 브라우저가 문서로 열어 스크립트를 실행할 수 있는 응답 형식인지 확인한다.
+    static boolean isScriptable(MediaType type) {
+        String subtype = type.getSubtype().toLowerCase(Locale.ROOT);
+        return subtype.equals("html") || subtype.equals("xml") || subtype.equals("xsl") || subtype.endsWith("+xml")
+                || subtype.contains("javascript") || subtype.contains("ecmascript");
     }
 
     // 서버에서 만든 파일(근로계약서 서명본 PDF 등)을 바이트 그대로 저장하고 저장 경로(/image/...)를 반환
@@ -268,6 +294,12 @@ public class S3FileStorageService {
         BufferedInputStream content = new BufferedInputStream(input);
         try {
             String filename = DownloadFileFormat.resolveFilename(objectFilename(objectKey), mediaType, content);
+            // 브라우저가 형식을 추측해 문서로 열지 못하게 하고, 스크립트가 실행될 수 있는 형식은 다운로드로만 내려준다.
+            headers.set("X-Content-Type-Options", "nosniff");
+            if (isScriptable(mediaType)) {
+                headers.setContentType(MediaType.APPLICATION_OCTET_STREAM);
+                download = true;
+            }
             headers.set(HttpHeaders.CONTENT_DISPOSITION, contentDisposition(filename, download));
             return ResponseEntity.ok().headers(headers).body(new InputStreamResource(content));
         } catch (IOException e) {

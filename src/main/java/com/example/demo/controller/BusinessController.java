@@ -387,8 +387,9 @@ public class BusinessController {
                     obj.addProperty("message", "파일이 존재하지 않습니다: " + storedPath);
                     return obj.toString();
                 }
-                fileStorageService.delete(storedPath);
+                // DB에 등록된 파일일 때만 저장소 파일도 삭제
                 int s3Result = businessService.CarFileDelete(param);
+                if (s3Result > 0) fileStorageService.delete(storedPath);
                 obj.addProperty("code", s3Result > 0 ? 200 : 500);
                 obj.addProperty("message", s3Result > 0 ? "파일 삭제 성공" : "DB 파일 정보 삭제 실패");
                 return obj.toString();
@@ -641,8 +642,9 @@ public class BusinessController {
                     obj.addProperty("message", "파일이 존재하지 않습니다: " + storedPath);
                     return obj.toString();
                 }
-                fileStorageService.delete(storedPath);
+                // DB에 등록된 파일일 때만 저장소 파일도 삭제
                 int s3Result = businessService.AccountEventFileDelete(param);
+                if (s3Result > 0) fileStorageService.delete(storedPath);
                 obj.addProperty("code", s3Result > 0 ? 200 : 500);
                 obj.addProperty("message", s3Result > 0 ? "파일 삭제 성공" : "DB 파일 정보 삭제 실패");
                 return obj.toString();

@@ -3176,6 +3176,10 @@
 		DELETE FROM tb_electronic_payment_file_management
 		WHERE payment_id = #{payment_id}
 		  AND image_order = #{image_order}
+		<!-- 파일 경로를 받으면 해당 건에 등록된 경로와 같을 때만 삭제 -->
+		<if test="image_path != null and image_path != ''">
+			AND image_path = #{image_path}
+		</if>
 	</delete>
 
 	<select id="GetMaxElectronicPaymentImageOrder" parameterType="map" resultType="int">
@@ -3617,6 +3621,10 @@
 		DELETE FROM tb_headoffice_notice_file
 		WHERE notice_idx = #{notice_idx} 
 		  AND image_order = #{image_order}
+		<!-- 파일 경로를 받으면 해당 건에 등록된 경로와 같을 때만 삭제 -->
+		<if test="image_path != null and image_path != ''">
+			AND image_path = #{image_path}
+		</if>
 	</delete>
 
 	<!-- 본사 -> 공지사항 -> 첨부파일 image_order 최대값 조회 -->
@@ -3898,6 +3906,10 @@
 		DELETE FROM tb_hr_education_file
 		WHERE idx = #{education_idx} 
 		  AND image_order = #{image_order}
+		<!-- 파일 경로를 받으면 해당 건에 등록된 경로와 같을 때만 삭제 -->
+		<if test="image_path != null and image_path != ''">
+			AND image_path = #{image_path}
+		</if>
 	</delete>
 
 	<!-- 인사 -> 교육 -> 첨부파일 image_order 최대값 조회 -->
@@ -4243,6 +4255,10 @@
 		DELETE FROM tb_hr_evaluation_file
 		WHERE notice_idx = #{evaluation_idx}
 		  AND image_order = #{image_order}
+		<!-- 파일 경로를 받으면 해당 건에 등록된 경로와 같을 때만 삭제 -->
+		<if test="image_path != null and image_path != ''">
+			AND image_path = #{image_path}
+		</if>
 	</delete>
 
 	<!-- 인사 -> 평가 -> 수정 시 첨부파일 notice_idx 재연결 (old_idx → new_idx) -->

@@ -1733,6 +1733,16 @@ public class AccountController {
 		return resultPath;
 	}
 
+	// 거래처의 해당 연월 마감자료로 등록된 파일 경로인지 확인
+	private boolean isRegisteredDeadlineFile(String accountId, String year, String month, String filePath) {
+		Map<String, Object> param = new HashMap<>();
+		param.put("year", year);
+		return accountService.AccountDeadlineFilesList(param).stream()
+				.anyMatch(row -> accountId.equals(String.valueOf(row.get("account_id")))
+						&& month.trim().equals(String.valueOf(row.get("month")))
+						&& filePath.equals(row.get("deadline_file")));
+	}
+
 	@DeleteMapping("Account/AccountDeadlineFilesDelete")
 	public String deleteDeadlineFile(@RequestParam("account_id") String accountId,
 			@RequestParam("year") String year,
@@ -1745,6 +1755,12 @@ public class AccountController {
 			Path filePath2 = Paths.get(uploadDir + filePath);
 			File file = filePath2.toFile();
 			if (fileStorageService != null) {
+				// 해당 거래처·연월에 등록된 마감자료일 때만 삭제
+				if (!isRegisteredDeadlineFile(accountId, year, month, filePath)) {
+					obj.addProperty("code", 404);
+					obj.addProperty("message", "등록된 마감자료가 아닙니다.");
+					return obj.toString();
+				}
 				if (!fileStorageService.exists(filePath)) {
 					obj.addProperty("code", 404);
 					obj.addProperty("message", "파일이 존재하지 않습니다: " + filePath);
