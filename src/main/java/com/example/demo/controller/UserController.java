@@ -352,16 +352,41 @@ public class UserController {
 		return obj.toString();
 	}
 
+	// 사용자 관리 화면(본사 관리 > 사용자 관리 탭)을 쓸 수 있는 사용자인지 판정
+	// 화면 탭 권한과 같은 기준: 대표(0)·개발팀(6) 부서이거나 대표(0)·팀장(1)·실장(4) 직책, 또는 지정 아이디
+	static boolean canManageUsers(Map<String, Object> saved) {
+		if (saved == null) return false;
+		String userId = saved.get("user_id") == null ? "" : String.valueOf(saved.get("user_id")).trim();
+		String department = saved.get("department") == null ? "" : String.valueOf(saved.get("department")).trim();
+		String position = saved.get("position") == null ? "" : String.valueOf(saved.get("position")).trim();
+		return "si1".equals(userId) || "0".equals(department) || "6".equals(department)
+				|| "0".equals(position) || "1".equals(position) || "4".equals(position);
+	}
+
 	/*
 	 * method : UserRgt_v2
-	 * comment : 사용자 일괄 등록 (배열)
+	 * comment : 사용자 일괄 등록 (배열), 사용자 관리 화면 전용
 	 */
 	@PostMapping("/User/UserRgt_v2")
-	public String UserRgt_v2(@RequestBody List<Map<String, Object>> items) {
+	public String UserRgt_v2(@RequestBody List<Map<String, Object>> items,
+			@RequestParam(value = "requester_id", required = false) String requesterIdRaw) {
 
 		JsonObject obj = new JsonObject();
 
 		try {
+			// 요청자가 사용자 관리 권한을 가진 재직 계정인지 저장된 정보로 확인
+			String requesterId = normalizeText(requesterIdRaw);
+			Map<String, Object> requesterParam = new HashMap<>();
+			requesterParam.put("user_id", requesterId);
+			List<Map<String, Object>> requesterInfoList = requesterId.isEmpty() ? null
+					: userService.SelectUserInfo(requesterParam);
+			if (requesterInfoList == null || requesterInfoList.isEmpty()
+					|| !canManageUsers(requesterInfoList.get(0))) {
+				obj.addProperty("code", 403);
+				obj.addProperty("message", "사용자 관리 권한이 없습니다.");
+				return obj.toString();
+			}
+
 			if (items == null || items.isEmpty()) {
 				obj.addProperty("code", 400);
 				obj.addProperty("message", "요청 데이터가 없습니다.");

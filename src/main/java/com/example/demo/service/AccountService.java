@@ -2192,6 +2192,9 @@ public class AccountService {
 		return result;
 	}
 
+	// 본사(더채움) 업장 ID: 매입은 적립금 계산에만 쓰고 손익표·예산에는 반영하지 않는다
+	private static final String HEADOFFICE_ACCOUNT_ID = "20261208103259";
+
 	// 집계표 -> 집계표 적용, 손익표, 예산도 함께 적용해야 함.
 	@Transactional(rollbackFor = Exception.class) // ✅ 전체 작업 트랜잭션
 	public int TallySheetPaymentSave(Map<String, Object> paramMap) {
@@ -2213,6 +2216,11 @@ public class AccountService {
 		result = (int) paramMap.get("result");
 		if (result != 1) {
 			throw new RuntimeException("❌ sp_sync_tally_sheet_one_day 프로시저 실패");
+		}
+
+		// 본사 매입은 집계표까지만 반영하고 손익표·예산 계산은 건너뛴다
+		if (HEADOFFICE_ACCOUNT_ID.equals(String.valueOf(paramMap.get("account_id")).trim())) {
+			return result;
 		}
 
 		if (result > 0) {

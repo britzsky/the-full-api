@@ -935,7 +935,8 @@
 				            AND month = #{month}
 				        </if>
 				        AND account_id not in (
-							20260122072529		-- 인천강남
+							20260122072529,		-- 인천강남
+							20261208103259		-- 본사(더채움)
                             -- 20260210044430,		 KDB생명 데이케어센터 고양
                             -- 20250819193617,		 참인지재활주간보호
                             -- 20250819193613,		 대교뉴이프(마음고향2호점)
@@ -1058,7 +1059,8 @@
 				            AND account_id = #{account_id}
 				        </if>
 		        	  AND account_id not in (
-						20260122072529		-- 인천강남
+						20260122072529,		-- 인천강남
+						20261208103259		-- 본사(더채움)
                         -- 20260210044430,		 KDB생명 데이케어센터 고양
                         -- 20250819193617,		 참인지재활주간보호
                         -- 20250819193613,		 대교뉴이프(마음고향2호점)
@@ -1247,7 +1249,8 @@
 		                 ON T.account_id = aggregated_data.account_id
 		                 WHERE T.account_id not in 
 				(
-					20260122072529		-- 인천강남
+					20260122072529,		-- 인천강남
+					20261208103259		-- 본사(더채움)
                     -- 20260210044430,		 KDB생명 데이케어센터 고양
                     -- 20250819193617,		 참인지재활주간보호
                     -- 20250819193613,		 대교뉴이프(마음고향2호점)
@@ -1373,7 +1376,8 @@
 		        </if>
 		          AND T.account_id not in
 		        (
-					20260122072529		-- 인천강남
+					20260122072529,		-- 인천강남
+					20261208103259		-- 본사(더채움)
                     -- 20260210044430,		 KDB생명 데이케어센터 고양
                     -- 20250819193617,		 참인지재활주간보호
                     -- 20250819193613,		 대교뉴이프(마음고향2호점)
@@ -1557,7 +1561,8 @@
                  ON T.account_id = aggregated_data.account_id
                  WHERE T.account_id not in 
 		(
-			20260122072529		-- 인천강남
+			20260122072529,		-- 인천강남
+			20261208103259		-- 본사(더채움)
             -- 20260210044430,		 KDB생명 데이케어센터 고양
             -- 20250819193617,		 참인지재활주간보호
             -- 20250819193613,		 대교뉴이프(마음고향2호점)
@@ -1651,16 +1656,20 @@
 		AND account_id NOT IN (SELECT daycare_id FROM tb_account_daycare_mapping)
 	</select>
 	
-	<!-- 웰스토리 적립금에서 집계표 매입에 대응하는 부가세를 차감한다. -->
+	<!-- 웰스토리 적립금은 원가 공급가액 기준이므로, 집계표(판가) 매입에서 이익률 금액과 원가 부가세를 차감한다. -->
 	<sql id="WelstoryReserveSupplyJoin">
 		LEFT JOIN (
-			SELECT account_id, MONTH(saleDate) AS purchase_month,
-			       SUM(IFNULL(vat, 0)) AS vat
-			FROM tb_account_purchase_tally
-			WHERE type = 1
-			  AND saleDate >= MAKEDATE(#{year}, 1)
-			  AND saleDate <![CDATA[<]]> MAKEDATE(#{year} + 1, 1)
-			GROUP BY account_id, MONTH(saleDate)
+			-- 업장·월별 차감액: (판가 합계 - 원가 합계) + 원가 부가세. 원가 행이 없으면 판가 부가세만 차감
+			SELECT P.account_id, MONTH(P.saleDate) AS purchase_month,
+			       SUM(IFNULL(P.total, 0) - IFNULL(C.total, IFNULL(P.total, 0))
+			           + IFNULL(C.vat, IFNULL(P.vat, 0))) AS vat
+			FROM tb_account_purchase_tally P
+			LEFT JOIN tb_account_purchase_tally_cost C
+			ON C.sale_id = P.sale_id
+			WHERE P.type = 1
+			  AND P.saleDate >= MAKEDATE(#{year}, 1)
+			  AND P.saleDate <![CDATA[<]]> MAKEDATE(#{year} + 1, 1)
+			GROUP BY P.account_id, MONTH(P.saleDate)
 		) RS ON T.type = 1 AND RS.account_id = T.account_id AND RS.purchase_month = T.count_month
 	</sql>
 
@@ -1688,6 +1697,10 @@
 			<include refid="WelstoryReserveSupplyJoin"/>
 		</if>
 		WHERE T.count_year = #{year}
+		<!-- 본사(더채움) 매입은 적립금 조회에서만 합산하고, 거래처 통계에서는 제외한다 -->
+		<if test='reserve_supply_yn != "Y"'>
+		AND T.account_id != '20261208103259'
+		</if>
 		<if test="month != null">
 	    AND count_month = #{month}
 	    </if>
@@ -1725,6 +1738,10 @@
 				<include refid="WelstoryReserveSupplyJoin"/>
 			</if>
 			WHERE T.count_year = #{year}
+		<!-- 본사(더채움) 매입은 적립금 조회에서만 보여주고, 거래처 통계 상세에서는 제외한다 -->
+		<if test='reserve_supply_yn != "Y"'>
+			AND T.account_id != '20261208103259'
+		</if>
 		<if test="month != null and month != ''">
 			AND T.count_month = #{month}
 		</if>
