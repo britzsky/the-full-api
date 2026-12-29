@@ -1662,7 +1662,11 @@
 			-- 업장·월별 차감액: (판가 합계 - 원가 합계) + 원가 부가세. 원가 행이 없으면 판가 부가세만 차감
 			SELECT P.account_id, MONTH(P.saleDate) AS purchase_month,
 			       SUM(IFNULL(P.total, 0) - IFNULL(C.total, IFNULL(P.total, 0))
-			           + IFNULL(C.vat, IFNULL(P.vat, 0))) AS vat
+			           + IFNULL(C.vat, IFNULL(P.vat, 0))
+			           -- 지안 실버홈 2026-09-16, 09-19: 합계만 낮아지고 부가세는 그대로라, 낮아진 금액에 든 부가세(1/11)는 차감하지 않는다.
+			           - CASE WHEN C.sale_id IN ('20250819193619_20260916', '20250819193619_20260919')
+			                  THEN ROUND((IFNULL(C.tax, 0) + IFNULL(C.vat, 0) + IFNULL(C.taxFree, 0) - IFNULL(C.total, 0)) / 11)
+			                  ELSE 0 END) AS vat
 			FROM tb_account_purchase_tally P
 			LEFT JOIN tb_account_purchase_tally_cost C
 			ON C.sale_id = P.sale_id
