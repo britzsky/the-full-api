@@ -2282,10 +2282,17 @@
             c.solution,
             c.note,
             c.user_id,
+            -- 등록자와 결과 최종 수정자 이름(사용자 정보가 없으면 ID로 표시)
+            IFNULL(reg.user_name, c.reg_user_id) AS reg_user_name,
+            IFNULL(res.user_name, c.result_user_id) AS result_user_name,
             IFNULL(c.del_yn, 'N') AS del_yn
       FROM tb_account_communication c
       LEFT OUTER JOIN tb_account a
       ON c.account_id = a.account_id
+      LEFT OUTER JOIN tb_user reg
+      ON c.reg_user_id = reg.user_id
+      LEFT OUTER JOIN tb_user res
+      ON c.result_user_id = res.user_id
       WHERE c.team_code = #{team_code}
       AND IFNULL(c.del_yn, 'N') = IFNULL(NULLIF(#{del_yn}, ''), 'N')
       ORDER BY c.sub_date ASC, c.idx ASC
@@ -2305,6 +2312,8 @@
            solution,
            note,
            user_id,
+           reg_user_id,
+           result_user_id,
            del_yn
        </trim>
    
@@ -2321,6 +2330,9 @@
            #{solution},
            #{note},
            #{user_id},
+           #{user_id},
+           -- 결과를 함께 입력해 등록한 경우에만 결과 수정자를 저장
+           CASE WHEN #{result} IS NULL THEN NULL ELSE #{user_id} END,
            IFNULL(NULLIF(#{del_yn}, ''), 'N')
        </trim>
    </insert>
@@ -2332,6 +2344,9 @@
           account_id = #{account_id},
           type = #{type},
           issue = #{issue},
+          -- 결과가 바뀔 때만 수정자를 저장한다. 변경 전 결과와 비교하므로 result 대입보다 앞에 있어야 한다.
+          result_user_id = CASE WHEN <![CDATA[ result <=> #{result} ]]> THEN result_user_id
+                                ELSE IFNULL(NULLIF(#{user_id}, ''), result_user_id) END,
           result = #{result},
           end_date = #{end_date},
           solution = #{solution},
