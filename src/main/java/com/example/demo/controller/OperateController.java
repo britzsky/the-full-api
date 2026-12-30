@@ -726,7 +726,9 @@ public class OperateController {
      */
     @GetMapping("Operate/ContractDetail")
     public String ContractDetail(@RequestParam Map<String, Object> paramMap) {
-        Map<String, Object> result = operateService.ContractDetail(paramMap);
+        // 본사 계약서는 인사팀·개발팀이 아니면 없는 계약서와 같게 빈 값 반환
+        Map<String, Object> result = operateService.isContractHeadOfficeDenied(paramMap) ? null
+                : operateService.ContractDetail(paramMap);
         return new Gson().toJson(result == null ? new HashMap<>() : result);
     }
 
@@ -737,6 +739,7 @@ public class OperateController {
      */
     @PostMapping("Operate/ContractSave")
     public String ContractSave(@RequestBody Map<String, Object> paramMap) {
+        if (operateService.isContractHeadOfficeDenied(paramMap)) return contractHeadOfficeDenied();
         JsonObject obj = new JsonObject();
 
         String error = normalizeContract(paramMap);
@@ -792,6 +795,9 @@ public class OperateController {
             Map<String, Object> row = new HashMap<>(paramMap);
             row.putAll(target);
             row.remove("contract_id");
+            // 권한 확인은 공통 값의 로그인 사용자 기준
+            row.put("user_id", paramMap.get("user_id"));
+            if (operateService.isContractHeadOfficeDenied(row)) return contractHeadOfficeDenied();
             String error = normalizeContract(row);
             if (error != null) {
                 obj.addProperty("code", 400);
@@ -818,6 +824,14 @@ public class OperateController {
         return obj.toString();
     }
 
+    // 인사팀·개발팀이 아닌 사용자가 본사 계약서를 다루려 할 때의 응답
+    private String contractHeadOfficeDenied() {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("code", 403);
+        obj.addProperty("message", "본사 직원 계약서는 인사팀과 개발팀만 사용할 수 있습니다.");
+        return obj.toString();
+    }
+
     // 근로계약서 저장 전 필수값 확인과 입력값 정리 (문제가 있으면 안내 문구, 정상이면 null 반환)
     private String normalizeContract(Map<String, Object> paramMap) {
         // 거래처·직원·성명·계약 시작일은 계약서 1건을 구성하는 필수값
@@ -838,6 +852,11 @@ public class OperateController {
             return "근로자 구분을 확인해 주세요.";
         }
         paramMap.put("member_type", memberType);
+
+        // 작성 화면을 열어 둔 사이 채용취소된 사람에게 계약서가 나가지 않도록 저장 직전에 확인
+        if ("직원".equals(memberType) && operateService.isContractRecCanceled(memberId)) {
+            return "채용취소된 인원이라 계약서를 저장할 수 없습니다.";
+        }
 
         if ("파출".equals(memberType)) {
             for (String key : List.of("start_time", "end_time")) {
@@ -1024,6 +1043,10 @@ public class OperateController {
      */
     @GetMapping("Operate/ContractViewPdf")
     public ResponseEntity<byte[]> ContractViewPdf(@RequestParam Map<String, Object> paramMap) {
+        // 본사 계약서는 인사팀·개발팀만 열람
+        if (operateService.isContractHeadOfficeDenied(paramMap)) {
+            return ResponseEntity.notFound().build();
+        }
         byte[] pdf = operateService.ContractViewPdf(paramMap);
         if (pdf == null) {
             return ResponseEntity.notFound().build();
@@ -1096,6 +1119,29 @@ public class OperateController {
 
     /*
      * part : 인사
+     * method : ContractRecMemberList
+     * comment : 근로계약서 -> 선택한 요양원의 채용 진행중 인원 목록 (account_id, 직원관리에 재직 중인 사람 제외)
+     */
+    @GetMapping("Operate/ContractRecMemberList")
+    public String ContractRecMemberList(@RequestParam Map<String, Object> paramMap) {
+        List<Map<String, Object>> resultList = operateService.ContractRecMemberList(paramMap);
+        return new Gson().toJson(resultList);
+    }
+
+    /*
+     * part : 인사
+     * method : ContractHeadOfficeMemberList
+     * comment : 근로계약서 -> 본사 직원 목록 (대표·퇴사·미승인 계정 제외, 인사팀·개발팀만 조회)
+     */
+    @GetMapping("Operate/ContractHeadOfficeMemberList")
+    public String ContractHeadOfficeMemberList(@RequestParam Map<String, Object> paramMap) {
+        List<Map<String, Object>> resultList = operateService.isContractHeadOfficeManager(paramMap)
+                ? operateService.ContractHeadOfficeMemberList(paramMap) : new ArrayList<>();
+        return new Gson().toJson(resultList);
+    }
+
+    /*
+     * part : 인사
      * method : ContractDispatchMemberList
      * comment : 근로계약서 -> 선택한 요양원의 파출 직원 목록 (account_id, 퇴사 제외, 기준월 최신순)
      */
@@ -1112,6 +1158,7 @@ public class OperateController {
      */
     @PostMapping("Operate/ContractPushResend")
     public String ContractPushResend(@RequestBody Map<String, Object> paramMap) {
+        if (operateService.isContractHeadOfficeDenied(paramMap)) return contractHeadOfficeDenied();
         JsonObject obj = new JsonObject();
         Object contractId = paramMap.get("contract_id");
         if (contractId == null || String.valueOf(contractId).isBlank()) {
@@ -1131,6 +1178,7 @@ public class OperateController {
      */
     @PostMapping("Operate/ContractDelete")
     public String ContractDelete(@RequestBody Map<String, Object> paramMap) {
+        if (operateService.isContractHeadOfficeDenied(paramMap)) return contractHeadOfficeDenied();
         JsonObject obj = new JsonObject();
 
         int iResult = operateService.ContractDelete(paramMap);
@@ -1252,6 +1300,7 @@ public class OperateController {
      */
     @PostMapping("Operate/ContractWebLink")
     public String ContractWebLink(@RequestBody Map<String, Object> paramMap) {
+        if (operateService.isContractHeadOfficeDenied(paramMap)) return contractHeadOfficeDenied();
         return new Gson().toJson(operateService.ContractWebLink(paramMap));
     }
 
@@ -1335,7 +1384,9 @@ public class OperateController {
      */
     @GetMapping("Operate/ContractPdf")
     public ResponseEntity<InputStreamResource> ContractPdf(@RequestParam Map<String, Object> paramMap) {
-        String pdfPath = operateService.ContractPdfPath(paramMap);
+        // 본사 계약서는 인사팀·개발팀만 내려받기
+        String pdfPath = operateService.isContractHeadOfficeDenied(paramMap) ? null
+                : operateService.ContractPdfPath(paramMap);
         if (pdfPath == null) {
             return ResponseEntity.notFound().build();
         }
@@ -1851,6 +1902,11 @@ public class OperateController {
                     iResult += operateService.AccountMembersSave(row);
                     iResult += operateService.AccountRecordSetRecRecordDataSave(row);
                     iResult += operateService.AccountRecRecordDataDelete(row);
+                }
+
+                // 채용취소면 서명 전 근로계약서를 회수해 앱·문자 링크에서 서명할 수 없게 함.
+                if (useyn.equals("N")) {
+                    operateService.ContractRecCancelDelete(row);
                 }
 
                 // 현장채용 관리에서 채용취소면 현재 현장직원 테이블에 데이터 존재유무를 체크.

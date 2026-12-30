@@ -39,8 +39,14 @@ public interface OperateMapper {
 	Map<String, Object> ContractDetail(Map<String, Object> paramMap);							// 인사 -> 근로계약서 1건 상세 조회
 	int ContractInsert(Map<String, Object> paramMap);											// 인사 -> 근로계약서 신규 등록
 	int ContractUpdate(Map<String, Object> paramMap);											// 인사 -> 근로계약서 수정 (서명완료 건 제외)
+	List<Map<String, Object>> ContractRecMemberList(Map<String, Object> paramMap);			// 인사 -> 근로계약서 작성용 요양원 채용 진행중 인원 목록
+	int ContractHeadOfficeManagerCount(Map<String, Object> paramMap);						// 인사 -> 근로계약서 본사 계약서 열람 권한(인사팀·개발팀) 확인
+	int ContractHeadOfficeCount(Map<String, Object> paramMap);								// 인사 -> 근로계약서 본사 계약서 여부 확인
+	List<Map<String, Object>> ContractHeadOfficeMemberList(Map<String, Object> paramMap);	// 인사 -> 근로계약서 작성용 본사 직원 목록 (대표 제외)
 	List<Map<String, Object>> ContractDispatchMemberList(Map<String, Object> paramMap);		// 인사 -> 근로계약서 작성용 요양원 파출 직원 목록 (기준월별)
 	int ContractDelete(Map<String, Object> paramMap);											// 인사 -> 근로계약서 삭제 처리 (서명완료 건 제외)
+	int ContractRecCancelDelete(Map<String, Object> paramMap);								// 인사 -> 채용취소된 사람의 서명 전 근로계약서 회수
+	int ContractRecCancelCount(Map<String, Object> paramMap);								// 인사 -> 채용취소된 사람인지 확인 (근로계약서 저장 차단용)
 	List<Map<String, Object>> AppContractList(Map<String, Object> paramMap);					// 앱 전자계약 -> 본인 계약서 목록 조회
 	int AppContractUnsignedCount(Map<String, Object> paramMap);									// 앱 홈 -> 서명 전 본인 계약서 수
 	Map<String, Object> AppContractDetail(Map<String, Object> paramMap);						// 앱 전자계약 -> 본인 계약서 1건 조회 (양식 HTML 생성용)

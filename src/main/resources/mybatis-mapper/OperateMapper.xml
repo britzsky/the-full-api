@@ -5053,7 +5053,7 @@
 	     주민등록번호는 계약서 테이블에 두지 않고 tb_account_members.rrn을 조회한다.
 	══════════════════════════════════════════════════════════════════ -->
 
-	<!-- 계약 대상자 정보: 직원(tb_account_members) + 파출(tb_account_members_dispatch는 직원별 가장 최근 기준월 1건) -->
+	<!-- 계약 대상자 정보: 직원(tb_account_members) + 채용관리 인원(tb_account_rec_management) + 본사 직원(tb_user) + 파출(tb_account_members_dispatch는 직원별 가장 최근 기준월 1건) -->
 	<sql id="ContractPersonTable">
 		(
 			SELECT member_id, account_id, name, phone, rrn, cor_type
@@ -5064,6 +5064,23 @@
 			FROM tb_account_util_member_mapping UM
 			JOIN tb_account_members A
 				ON A.member_id = UM.member_id
+			UNION ALL
+			<!-- 채용관리 인원 중 아직 직원관리에 등록되지 않은 사람 (채용확정되면 같은 member_id로 직원관리에 등록되어 위 직원 행으로 조회됨) -->
+			SELECT R.member_id, R.account_id, R.name, R.phone, R.rrn, R.cor_type
+			FROM tb_account_rec_management R
+			WHERE NOT EXISTS (
+				SELECT 1
+				FROM tb_account_members RM
+				WHERE RM.member_id = R.member_id
+			)
+			UNION ALL
+			<!-- 본사 직원 (대표 제외): 거래처는 본사(더채움), member_id는 ERP 아이디, 주민번호는 저장된 값이 없어 생년월일 6자리 -->
+			SELECT U.user_id AS member_id, '20261208103259' AS account_id, U.user_name AS name, UD.phone, DATE_FORMAT(UD.birth_date, '%y%m%d') AS rrn, NULL AS cor_type
+			FROM tb_user U
+			LEFT JOIN tb_userdetail UD
+				ON UD.user_id = U.user_id
+			WHERE U.user_type = 2
+				AND IFNULL(U.position, 9) != 0
 			UNION ALL
 			<!-- 파출 직원은 구분(cor_type)이 없어 계약서 인감은 법인으로 찍힘 -->
 			SELECT D.member_id, D.account_id, D.name, D.phone, D.rrn, NULL AS cor_type
@@ -5076,6 +5093,83 @@
 			)
 		)
 	</sql>
+
+	<!-- 근로계약서 작성용: 선택한 요양원의 채용 진행중(use_yn='D') 인원 목록 (이미 재직 직원으로 등록된 사람은 제외) -->
+	<select id="ContractRecMemberList" parameterType="map" resultType="map">
+		SELECT
+			R.member_id,
+			R.account_id,
+			R.name,
+			R.cor_type,
+			R.rrn,
+			R.phone,
+			R.address,
+			R.position_type,
+			R.start_time,
+			R.end_time,
+			DATE_FORMAT(R.act_join_dt, '%Y-%m-%d') AS act_join_dt,
+			'Y' AS rec_yn
+		FROM tb_account_rec_management R
+		WHERE R.account_id = #{account_id}
+			AND R.use_yn = 'D'
+			AND NOT EXISTS (
+				SELECT 1
+				FROM tb_account_members M
+				WHERE M.member_id = R.member_id
+					AND M.del_yn = 'N'
+			)
+		ORDER BY R.position_type, R.name
+	</select>
+
+	<!-- 본사 계약서 열람 권한: 로그인한 사용자가 재직 중인 인사팀(3)·개발팀(6)이면 1
+	     직원 테스트 기간용 조건이며, 테스트가 끝나면 인사팀장(department = 3 AND position = 1)만 허용 -->
+	<select id="ContractHeadOfficeManagerCount" parameterType="map" resultType="int">
+		SELECT COUNT(*)
+		FROM tb_user
+		WHERE user_id = #{user_id}
+			AND department IN (3, 6)
+			AND del_yn = 'N'
+			AND use_yn = 'Y'
+	</select>
+
+	<!-- 본사 계약서 여부: 계약서의 거래처가 본사(더채움)이면 1 -->
+	<select id="ContractHeadOfficeCount" parameterType="map" resultType="int">
+		SELECT COUNT(*)
+		FROM tb_account_contract
+		WHERE contract_id = #{contract_id}
+			AND account_id = '20261208103259'		-- 본사(더채움)
+	</select>
+
+	<!-- 근로계약서 작성용: 본사 직원 목록 (대표·퇴사·미승인 계정 제외, 주민번호는 저장된 값이 없어 생년월일 6자리) -->
+	<select id="ContractHeadOfficeMemberList" parameterType="map" resultType="map">
+		SELECT
+			U.user_id AS member_id,
+			'20261208103259' AS account_id,		-- 본사(더채움)
+			U.user_name AS name,
+			DATE_FORMAT(UD.birth_date, '%y%m%d') AS rrn,
+			TRIM(CONCAT(IFNULL(UD.address, ''), ' ', IFNULL(UD.address_detail, ''))) AS address,
+			DATE_FORMAT(U.join_dt, '%Y-%m-%d') AS act_join_dt,
+			CASE U.department
+				WHEN 1 THEN '신사업팀'
+				WHEN 2 THEN '회계팀'
+				WHEN 3 THEN '인사팀'
+				WHEN 4 THEN '영업팀'
+				WHEN 5 THEN '운영팀'
+				WHEN 6 THEN '개발팀'
+				WHEN 8 THEN '급식사업부'
+				WHEN 9 THEN '경영지원부'
+				WHEN 10 THEN '콘텐츠전략팀'
+				ELSE '본사'
+			END AS dept_name
+		FROM tb_user U
+		LEFT JOIN tb_userdetail UD
+			ON UD.user_id = U.user_id
+		WHERE U.user_type = 2
+			AND IFNULL(U.position, 9) != 0
+			AND U.del_yn = 'N'
+			AND U.use_yn = 'Y'
+		ORDER BY U.department, U.user_name
+	</select>
 
 	<!-- 근로계약서 작성용: 선택한 요양원의 파출 직원 목록 (퇴사 제외, 기준월 최신순) -->
 	<select id="ContractDispatchMemberList" parameterType="map" resultType="map">
@@ -5126,6 +5220,11 @@
 			WS.work_system,
 			C.status,
 			<include refid="ContractReplacedYn"/>,
+			<!-- 채용취소된 사람의 계약서 여부 (취소 후 직원관리에 다시 재직으로 등록된 사람은 제외) -->
+			CASE WHEN COALESCE(C.member_type, '직원') = '직원'
+				AND EXISTS (SELECT 1 FROM tb_account_rec_management R WHERE R.member_id = C.member_id AND R.use_yn = 'N')
+				AND NOT EXISTS (SELECT 1 FROM tb_account_members RM WHERE RM.member_id = C.member_id AND RM.del_yn = 'N')
+			THEN 'Y' ELSE 'N' END AS rec_cancel_yn,
 			DATE_FORMAT(C.reg_dt, '%Y-%m-%d %H:%i') AS reg_dt,
 			DATE_FORMAT(C.view_dt, '%Y-%m-%d %H:%i') AS view_dt,
 			DATE_FORMAT(C.sign_dt, '%Y-%m-%d %H:%i') AS sign_dt
@@ -5142,6 +5241,9 @@
 		WHERE C.del_yn = 'N'
 		<if test="account_id != null and account_id != ''">
 			AND C.account_id = #{account_id}
+		</if>
+		<if test="member_id != null and member_id != ''">
+			AND C.member_id = #{member_id}
 		</if>
 		<if test="status != null and status != ''">
 			AND C.status = #{status}
@@ -5209,15 +5311,15 @@
 		VALUES
 		(
 			#{account_id}, #{member_id}, #{member_type},
-			<!-- 사용자(甲) 구분: 저장 시점의 직원관리 구분 (파출은 구분이 없어 1 = 법인) -->
-			COALESCE((SELECT MAX(AM.cor_type) FROM tb_account_members AM WHERE AM.member_id = #{member_id} AND AM.account_id = #{account_id} AND #{member_type} = '직원'), 1),
+			<!-- 사용자(甲) 구분: 저장 시점의 직원관리 구분, 직원관리에 없으면 채용관리 구분 (파출은 구분이 없어 1 = 법인) -->
+			COALESCE((SELECT MAX(AM.cor_type) FROM tb_account_members AM WHERE AM.member_id = #{member_id} AND AM.account_id = #{account_id} AND #{member_type} = '직원'), (SELECT MAX(R.cor_type) FROM tb_account_rec_management R WHERE R.member_id = #{member_id} AND R.account_id = #{account_id} AND #{member_type} = '직원' AND NOT EXISTS (SELECT 1 FROM tb_account_members RM WHERE RM.member_id = R.member_id)), 1),
 			#{contract_kind}, #{name}, #{rrn}, #{address}, #{dispatch_terms,jdbcType=VARCHAR}, #{contract_dt},
 			#{contract_start_dt}, #{contract_end_dt},
 			#{day_work_hours}, #{month_work_hours}, #{week_work_days}, #{start_time}, #{end_time}, #{break_hours},
 			#{break_start1}, #{break_end1}, #{break_start2}, #{break_end2},
 			#{ot_hours}, #{night_hours}, #{holiday_hours}, #{job_name},
 			<!-- 취업장소: 회사명 기본값이면 사용자(甲) 구분에 맞는 회사명(개인 더채움 / 법인 주식회사 더채움), 직접 입력한 장소는 그대로 -->
-			IF(#{work_place} IN ('주식회사 더채움', '더채움'), IF(COALESCE((SELECT MAX(AM.cor_type) FROM tb_account_members AM WHERE AM.member_id = #{member_id} AND AM.account_id = #{account_id} AND #{member_type} = '직원'), 1) = 2, '더채움', '주식회사 더채움'), #{work_place}),
+			IF(#{work_place} IN ('주식회사 더채움', '더채움'), IF(COALESCE((SELECT MAX(AM.cor_type) FROM tb_account_members AM WHERE AM.member_id = #{member_id} AND AM.account_id = #{account_id} AND #{member_type} = '직원'), (SELECT MAX(R.cor_type) FROM tb_account_rec_management R WHERE R.member_id = #{member_id} AND R.account_id = #{account_id} AND #{member_type} = '직원' AND NOT EXISTS (SELECT 1 FROM tb_account_members RM WHERE RM.member_id = R.member_id)), 1) = 2, '더채움', '주식회사 더채움'), #{work_place}),
 			#{total_pay}, #{base_pay}, #{meal_pay}, #{car_pay}, #{child_pay},
 			#{annual_leave_pay}, #{ot_pay}, #{holiday_pay}, #{night_pay}, #{probation_months},
 			#{user_id}, CONVERT_TZ(NOW(), '+00:00', '+09:00'), #{user_id}, CONVERT_TZ(NOW(), '+00:00', '+09:00'), 'N'
@@ -5231,8 +5333,8 @@
 			account_id = #{account_id},
 			member_id = #{member_id},
 			member_type = #{member_type},
-			<!-- 사용자(甲) 구분: 저장 시점의 직원관리 구분 (파출은 구분이 없어 1 = 법인) -->
-			cor_type = COALESCE((SELECT MAX(AM.cor_type) FROM tb_account_members AM WHERE AM.member_id = #{member_id} AND AM.account_id = #{account_id} AND #{member_type} = '직원'), 1),
+			<!-- 사용자(甲) 구분: 저장 시점의 직원관리 구분, 직원관리에 없으면 채용관리 구분 (파출은 구분이 없어 1 = 법인) -->
+			cor_type = COALESCE((SELECT MAX(AM.cor_type) FROM tb_account_members AM WHERE AM.member_id = #{member_id} AND AM.account_id = #{account_id} AND #{member_type} = '직원'), (SELECT MAX(R.cor_type) FROM tb_account_rec_management R WHERE R.member_id = #{member_id} AND R.account_id = #{account_id} AND #{member_type} = '직원' AND NOT EXISTS (SELECT 1 FROM tb_account_members RM WHERE RM.member_id = R.member_id)), 1),
 			contract_kind = #{contract_kind},
 			name = #{name},
 			rrn = #{rrn},
@@ -5259,7 +5361,7 @@
 			holiday_hours = #{holiday_hours},
 			job_name = #{job_name},
 			<!-- 취업장소: 회사명 기본값이면 사용자(甲) 구분에 맞는 회사명(개인 더채움 / 법인 주식회사 더채움), 직접 입력한 장소는 그대로 -->
-			work_place = IF(#{work_place} IN ('주식회사 더채움', '더채움'), IF(COALESCE((SELECT MAX(AM.cor_type) FROM tb_account_members AM WHERE AM.member_id = #{member_id} AND AM.account_id = #{account_id} AND #{member_type} = '직원'), 1) = 2, '더채움', '주식회사 더채움'), #{work_place}),
+			work_place = IF(#{work_place} IN ('주식회사 더채움', '더채움'), IF(COALESCE((SELECT MAX(AM.cor_type) FROM tb_account_members AM WHERE AM.member_id = #{member_id} AND AM.account_id = #{account_id} AND #{member_type} = '직원'), (SELECT MAX(R.cor_type) FROM tb_account_rec_management R WHERE R.member_id = #{member_id} AND R.account_id = #{account_id} AND #{member_type} = '직원' AND NOT EXISTS (SELECT 1 FROM tb_account_members RM WHERE RM.member_id = R.member_id)), 1) = 2, '더채움', '주식회사 더채움'), #{work_place}),
 			total_pay = #{total_pay},
 			base_pay = #{base_pay},
 			meal_pay = #{meal_pay},
@@ -5288,6 +5390,33 @@
 			AND status != '서명완료'
 			AND del_yn = 'N'
 	</update>
+
+	<!-- 채용취소된 사람의 서명 전 계약서를 모두 회수 (앱 목록·문자 링크·알림에서 빠지고, 서명완료 건은 증빙으로 남김) -->
+	<update id="ContractRecCancelDelete" parameterType="map">
+		UPDATE tb_account_contract
+		SET
+			del_yn = 'Y',
+			mod_user_id = #{user_id},
+			mod_dt = CONVERT_TZ(NOW(), '+00:00', '+09:00')
+		WHERE member_id = #{member_id}
+			AND COALESCE(member_type, '직원') = '직원'
+			AND status != '서명완료'
+			AND del_yn = 'N'
+	</update>
+
+	<!-- 채용취소된 사람이면 1 (취소 후 직원관리에 다시 재직으로 등록된 사람은 0) -->
+	<select id="ContractRecCancelCount" parameterType="map" resultType="int">
+		SELECT COUNT(*)
+		FROM tb_account_rec_management R
+		WHERE R.member_id = #{member_id}
+			AND R.use_yn = 'N'
+			AND NOT EXISTS (
+				SELECT 1
+				FROM tb_account_members M
+				WHERE M.member_id = R.member_id
+					AND M.del_yn = 'N'
+			)
+	</select>
 
 	<!-- 앱 전자계약: 로그인한 본인의 계약서 목록 (영양사는 ERP 계정의 거래처 + 이름, 조리사/조리원은 거래처 + 이름 + 휴대폰 뒷자리로 직원 정보와 일치) -->
 	<select id="AppContractList" parameterType="map" resultType="map">
@@ -5318,8 +5447,11 @@
 						SELECT 1
 						FROM tb_user U
 						WHERE U.user_id = #{user_id}
-							AND U.account_id = C.account_id
-							AND U.user_name = M.name
+							<!-- 영양사는 소속 거래처 + 이름, 본사 직원은 본사(더채움) 계약서의 ERP 아이디로 확인 -->
+							AND (
+								(U.account_id = C.account_id AND U.user_name = M.name)
+								OR (C.account_id = '20261208103259' AND C.member_id = U.user_id)
+							)
 					)
 				</when>
 				<!-- 조리사/조리원 로그인: 거래처 + 이름 + 휴대폰 뒷자리 기준 -->
@@ -5351,8 +5483,11 @@
 						SELECT 1
 						FROM tb_user U
 						WHERE U.user_id = #{user_id}
-							AND U.account_id = C.account_id
-							AND U.user_name = M.name
+							<!-- 영양사는 소속 거래처 + 이름, 본사 직원은 본사(더채움) 계약서의 ERP 아이디로 확인 -->
+							AND (
+								(U.account_id = C.account_id AND U.user_name = M.name)
+								OR (C.account_id = '20261208103259' AND C.member_id = U.user_id)
+							)
 					)
 				</when>
 				<!-- 조리사/조리원 로그인: 거래처 + 이름 + 휴대폰 뒷자리 기준 -->
@@ -5419,8 +5554,11 @@
 						SELECT 1
 						FROM tb_user U
 						WHERE U.user_id = #{user_id}
-							AND U.account_id = C.account_id
-							AND U.user_name = M.name
+							<!-- 영양사는 소속 거래처 + 이름, 본사 직원은 본사(더채움) 계약서의 ERP 아이디로 확인 -->
+							AND (
+								(U.account_id = C.account_id AND U.user_name = M.name)
+								OR (C.account_id = '20261208103259' AND C.member_id = U.user_id)
+							)
 					)
 				</when>
 				<!-- 조리사/조리원 로그인: 거래처 + 이름 + 휴대폰 뒷자리 기준 -->
@@ -5586,8 +5724,11 @@
 						SELECT 1
 						FROM tb_user U
 						WHERE U.user_id = T.user_id
-							AND U.account_id = C.account_id
-							AND U.user_name = M.name
+							<!-- 영양사는 소속 거래처 + 이름, 본사 직원은 본사(더채움) 계약서의 ERP 아이디로 확인 -->
+							AND (
+								(U.account_id = C.account_id AND U.user_name = M.name)
+								OR (C.account_id = '20261208103259' AND C.member_id = U.user_id)
+							)
 					)
 				)
 				OR (

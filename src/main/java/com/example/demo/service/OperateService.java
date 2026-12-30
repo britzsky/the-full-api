@@ -228,8 +228,13 @@ public class OperateService {
 	}
 
 	// 근로계약서 -> 계약서 현황 목록 조회
+	// 본사(더채움) 계약서는 인사팀·개발팀에게만 보이고, 그 외 사용자는 본사 건을 뺀 목록을 받음
 	public List<Map<String, Object>> ContractList(Map<String, Object> paramMap) {
-		return operateMapper.ContractList(paramMap);
+		List<Map<String, Object>> rows = operateMapper.ContractList(paramMap);
+		if (!isContractHeadOfficeManager(paramMap)) {
+			rows.removeIf(row -> HEAD_OFFICE_ACCOUNT_ID.equals(String.valueOf(row.get("account_id"))));
+		}
+		return rows;
 	}
 
 	// 근로계약서 -> 계약서 1건 상세 조회
@@ -259,6 +264,38 @@ public class OperateService {
 		return count;
 	}
 
+	// 근로계약서 -> 선택한 요양원의 채용 진행중 인원 목록 (작성 탭 대상 선택용)
+	public List<Map<String, Object>> ContractRecMemberList(Map<String, Object> paramMap) {
+		return operateMapper.ContractRecMemberList(paramMap);
+	}
+
+	// 본사(더채움) 거래처 ID
+	private static final String HEAD_OFFICE_ACCOUNT_ID = "20261208103259";
+
+	// 근로계약서 -> 요청한 사용자(user_id)가 본사 계약서를 다룰 수 있는 인사팀·개발팀인지 확인
+	public boolean isContractHeadOfficeManager(Map<String, Object> paramMap) {
+		Map<String, Object> param = new HashMap<>();
+		param.put("user_id", String.valueOf(paramMap.getOrDefault("user_id", "")).trim());
+		return operateMapper.ContractHeadOfficeManagerCount(param) > 0;
+	}
+
+	// 근로계약서 -> 인사팀·개발팀이 아닌 사용자가 본사 계약서를 조회·저장·회수하려는 요청이면 true
+	// 요청한 거래처(account_id)와 기존 계약서(contract_id)의 거래처를 모두 확인
+	public boolean isContractHeadOfficeDenied(Map<String, Object> paramMap) {
+		String accountId = String.valueOf(paramMap.getOrDefault("account_id", "")).trim();
+		String contractId = String.valueOf(paramMap.getOrDefault("contract_id", "")).trim();
+		boolean headOffice = HEAD_OFFICE_ACCOUNT_ID.equals(accountId);
+		if (!headOffice && !contractId.isEmpty() && !"null".equals(contractId)) {
+			headOffice = operateMapper.ContractHeadOfficeCount(Map.of("contract_id", contractId)) > 0;
+		}
+		return headOffice && !isContractHeadOfficeManager(paramMap);
+	}
+
+	// 근로계약서 -> 본사 직원 목록 (대표 제외, 작성 탭 대상 선택용)
+	public List<Map<String, Object>> ContractHeadOfficeMemberList(Map<String, Object> paramMap) {
+		return operateMapper.ContractHeadOfficeMemberList(paramMap);
+	}
+
 	// 근로계약서 -> 선택한 요양원의 파출 직원 목록 (기준월별, 작성 탭 대상 선택용)
 	public List<Map<String, Object>> ContractDispatchMemberList(Map<String, Object> paramMap) {
 		return operateMapper.ContractDispatchMemberList(paramMap);
@@ -267,6 +304,16 @@ public class OperateService {
 	// 근로계약서 -> 계약서 삭제 처리 (서명완료 건은 삭제되지 않아 0 반환)
 	public int ContractDelete(Map<String, Object> paramMap) {
 		return operateMapper.ContractDelete(paramMap);
+	}
+
+	// 채용관리 -> 채용취소된 사람의 서명 전 근로계약서를 모두 회수 (서명완료 건은 남김)
+	public int ContractRecCancelDelete(Map<String, Object> paramMap) {
+		return operateMapper.ContractRecCancelDelete(paramMap);
+	}
+
+	// 근로계약서 -> 계약서를 저장하려는 직원이 채용취소된 사람이면 true
+	public boolean isContractRecCanceled(String memberId) {
+		return operateMapper.ContractRecCancelCount(Map.of("member_id", memberId)) > 0;
 	}
 
 	// 앱 전자계약 -> 본인 계약서 목록 조회
