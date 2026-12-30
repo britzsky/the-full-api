@@ -1705,9 +1705,7 @@ public class AccountService {
 				List<Map<String, Object>> batch = details.subList(start, Math.min(start + 250, details.size()));
 				accountMapper.WelstoryMarginDetailRatesSave(Map.of("details", batch));
 			}
-			// 적립금은 예산미포함 여부와 관계없이 웰스토리에서 받은 금액 전체가 대상이라, 받은 합계를 따로 저장한다
-			accountMapper.WelstoryReservePurchaseSave(master);
-		}
+			}
 		// 3) 이익률 대상이면 판가 테이블을 판가로 다시 저장
 		if (saleMaster != null) {
 			accountMapper.AccountPurchaseSave(saleMaster);
@@ -2801,6 +2799,14 @@ public class AccountService {
 		// 원가(_cost)·판가 저장 → 그날 상세 교체 → 집계표·손익표·예산 반영을 한 트랜잭션으로 처리한다.
 		// self(프록시 경유)로 호출해야 @Transactional이 실제로 걸린다.
 		self.SupplierPurchaseSaveOneDay(master, details, saleMaster, marginTarget ? saleDetails : null, rate);
+
+		// 적립금 조회 전용 저장: 예산미포함 여부와 관계없이 웰스토리에서 받은 합계를 남긴다.
+		// 매입·집계표·예산 저장이 끝난 뒤 따로 실행하므로, 실패해도 그 저장에는 영향이 없고 다음 수집(최근 4일치)에서 다시 저장된다.
+		try {
+			accountMapper.WelstoryReservePurchaseSave(master);
+		} catch (Exception e) {
+			log.error("[WelstorySync] 적립금 매출 저장 실패 sale_id={}", saleId, e);
+		}
 
 		return 1; // 이 soldTo/날짜에 대해 master 1건 저장(=처리 성공)
 	}
