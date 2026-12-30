@@ -53,6 +53,8 @@ public class HeadOfficeController {
 	private static final String EXPENDABLE_FIXED_PAYER_USER_ID = "iy1";
 	// 문서 공통 첨부파일 업로드 제한
 	private static final int MAX_HEADOFFICE_DOCUMENT_FILE_COUNT = 10;
+	// 게시판(공지·공유·창작·유머·현장 공지) 첨부파일 업로드 제한 (프론트 MAX_NOTICE_FILES와 동일)
+	private static final int MAX_NOTICE_FILE_COUNT = 20;
 	// 평가 첨부파일 업로드 제한 (공지/교육과 별도 관리)
 	private static final int MAX_EVALUATION_FILE_COUNT = 20;
 	// 문서 공통 첨부파일 허용 확장자(이미지 + PDF + 엑셀)
@@ -1146,14 +1148,14 @@ public class HeadOfficeController {
 			listParam.put("notice_idx", noticeIdxText);
 			List<Map<String, Object>> existingFiles = headOfficeService.NoticeFileList(listParam);
 			int currentCount = existingFiles == null ? 0 : existingFiles.size();
-			if (currentCount >= MAX_HEADOFFICE_DOCUMENT_FILE_COUNT) {
+			if (currentCount >= MAX_NOTICE_FILE_COUNT) {
 				obj.addProperty("code", 400);
-				obj.addProperty("message", "첨부 파일은 최대 10개까지 등록 가능합니다.");
+				obj.addProperty("message", "첨부 파일은 최대 " + MAX_NOTICE_FILE_COUNT + "개까지 등록 가능합니다.");
 				return obj.toString();
 			}
 
 			int nextOrder = headOfficeService.GetNextNoticeFileOrder(noticeIdxInt);
-			int availableCount = MAX_HEADOFFICE_DOCUMENT_FILE_COUNT - currentCount;
+			int availableCount = MAX_NOTICE_FILE_COUNT - currentCount;
 			List<Map<String, Object>> insertedFiles = new ArrayList<>();
 
 			for (int fileIndex = 0; fileIndex < files.length; fileIndex++) {
@@ -1267,7 +1269,7 @@ public class HeadOfficeController {
 	 * part		: 본사
 	 * method 	: NoticeFileReorder
 	 * comment 	: 본사 -> 게시판 -> 첨부파일 순서 변경
-	 *            - orders : 화면 순서대로 나열한 현재 image_order 배열 (중복 없이 최대 10개)
+	 *            - orders : 화면 순서대로 나열한 현재 image_order 배열 (중복 없이 최대 20개)
 	 */
 	@PostMapping("HeadOffice/NoticeFileReorder")
 	public String NoticeFileReorder(@RequestBody Map<String, Object> paramMap) {
@@ -1284,7 +1286,7 @@ public class HeadOfficeController {
 			orders.clear();
 		}
 		if (asText(paramMap.get("notice_idx")).isEmpty() || orders.isEmpty()
-				|| orders.size() > MAX_HEADOFFICE_DOCUMENT_FILE_COUNT
+				|| orders.size() > MAX_NOTICE_FILE_COUNT
 				|| new java.util.HashSet<>(orders).size() != orders.size()) {
 			obj.addProperty("code", 400);
 			obj.addProperty("message", "notice_idx 또는 orders 값이 올바르지 않습니다.");

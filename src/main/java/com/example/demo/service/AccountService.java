@@ -1705,6 +1705,8 @@ public class AccountService {
 				List<Map<String, Object>> batch = details.subList(start, Math.min(start + 250, details.size()));
 				accountMapper.WelstoryMarginDetailRatesSave(Map.of("details", batch));
 			}
+			// 적립금은 예산미포함 여부와 관계없이 웰스토리에서 받은 금액 전체가 대상이라, 받은 합계를 따로 저장한다
+			accountMapper.WelstoryReservePurchaseSave(master);
 		}
 		// 3) 이익률 대상이면 판가 테이블을 판가로 다시 저장
 		if (saleMaster != null) {

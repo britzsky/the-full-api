@@ -113,6 +113,7 @@ public interface AccountMapper {
 	List<Map<String, Object>> WelstoryCategoryMarginList(Map<String, Object> paramMap);					// 웰스토리 분류별 이익률 조회
 	Map<String, Object> WelstorySaleDetailGet(Map<String, Object> paramMap);								// 회계 상세 수정 전 판가 금액 조회
 	int WelstoryMarginDetailRatesSave(Map<String, Object> paramMap);										// 매입 상세별 적용 이익률 저장
+	int WelstoryReservePurchaseSave(Map<String, Object> paramMap);										// 웰스토리 적립금 계산용 수집 원본 매출 저장
 	int WelstoryCostMasterAmountsFromDetails(Map<String, Object> paramMap);								// 웰스토리 원가 마스터 합계 갱신
 	List<Map<String, Object>> WelstoryDetailBackedPurchaseDates(Map<String, Object> paramMap);			// 원가를 집계표에서 역산하지 않는 웰스토리 상세 매입 일자 조회
 	List<Map<String, Object>> MarginRateList(Map<String, Object> paramMap);								// 이익률 목록 조회

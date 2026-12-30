@@ -1656,24 +1656,14 @@
 		AND account_id NOT IN (SELECT daycare_id FROM tb_account_daycare_mapping)
 	</select>
 	
-	<!-- 웰스토리 적립금은 원가 공급가액 기준이므로, 집계표(판가) 매입에서 이익률 금액과 원가 부가세를 차감한다. -->
+	<!-- 업장·월별 웰스토리 적립 대상 매출(원가 공급가). 웰스토리에서 받은 금액을 그대로 저장한 테이블이라 회계의 예산미포함·삭제·반환·날짜 변경에 영향받지 않는다. -->
 	<sql id="WelstoryReserveSupplyJoin">
 		LEFT JOIN (
-			-- 업장·월별 차감액: (판가 합계 - 원가 합계) + 원가 부가세. 원가 행이 없으면 판가 부가세만 차감
-			SELECT P.account_id, MONTH(P.saleDate) AS purchase_month,
-			       SUM(IFNULL(P.total, 0) - IFNULL(C.total, IFNULL(P.total, 0))
-			           + IFNULL(C.vat, IFNULL(P.vat, 0))
-			           -- 지안 실버홈 2026-09-16, 09-19: 합계만 낮아지고 부가세는 그대로라, 낮아진 금액에 든 부가세(1/11)는 차감하지 않는다.
-			           - CASE WHEN C.sale_id IN ('20250819193619_20260916', '20250819193619_20260919')
-			                  THEN ROUND((IFNULL(C.tax, 0) + IFNULL(C.vat, 0) + IFNULL(C.taxFree, 0) - IFNULL(C.total, 0)) / 11)
-			                  ELSE 0 END) AS vat
-			FROM tb_account_purchase_tally P
-			LEFT JOIN tb_account_purchase_tally_cost C
-			ON C.sale_id = P.sale_id
-			WHERE P.type = 1
-			  AND P.saleDate >= MAKEDATE(#{year}, 1)
-			  AND P.saleDate <![CDATA[<]]> MAKEDATE(#{year} + 1, 1)
-			GROUP BY P.account_id, MONTH(P.saleDate)
+			SELECT account_id, MONTH(sale_date) AS purchase_month, SUM(supply_amount) AS supply
+			FROM tb_welstory_reserve_purchase
+			WHERE sale_date >= MAKEDATE(#{year}, 1)
+			  AND sale_date <![CDATA[<]]> MAKEDATE(#{year} + 1, 1)
+			GROUP BY account_id, MONTH(sale_date)
 		) RS ON T.type = 1 AND RS.account_id = T.account_id AND RS.purchase_month = T.count_month
 	</sql>
 
@@ -1682,6 +1672,7 @@
 			   T2.name,
 			   T.count_month,
 				SUM(
+			<if test='reserve_supply_yn == "Y"'>CASE WHEN T.type = 1 THEN COALESCE(RS.supply, 0) ELSE</if>
 			(COALESCE(day_1, 0) + COALESCE(day_2, 0) + COALESCE(day_3, 0) + COALESCE(day_4, 0) +
 			 COALESCE(day_5, 0) + COALESCE(day_6, 0) + COALESCE(day_7, 0) + COALESCE(day_8, 0) +
 			 COALESCE(day_9, 0) + COALESCE(day_10, 0) + COALESCE(day_11, 0) + COALESCE(day_12, 0) +
@@ -1691,7 +1682,7 @@
 			 COALESCE(day_25, 0) + COALESCE(day_26, 0) + COALESCE(day_27, 0) + COALESCE(day_28, 0) +
 			 COALESCE(day_29, 0) + COALESCE(day_30, 0) + COALESCE(day_31, 0)
 			)
-			<if test='reserve_supply_yn == "Y"'>- COALESCE(RS.vat, 0)</if>
+			<if test='reserve_supply_yn == "Y"'>END</if>
 		) as total
 		FROM tb_account_tally_sheet T
 		JOIN tb_account_mapping T2
@@ -1722,6 +1713,7 @@
 				   T2.name,
 				   T.count_month,
 			   SUM(
+				<if test='reserve_supply_yn == "Y"'>CASE WHEN T.type = 1 THEN COALESCE(RS.supply, 0) ELSE</if>
 			   	(COALESCE(day_1, 0) + COALESCE(day_2, 0) + COALESCE(day_3, 0) + COALESCE(day_4, 0) +
 			   	 COALESCE(day_5, 0) + COALESCE(day_6, 0) + COALESCE(day_7, 0) + COALESCE(day_8, 0) +
 			   	 COALESCE(day_9, 0) + COALESCE(day_10, 0) + COALESCE(day_11, 0) + COALESCE(day_12, 0) +
@@ -1731,7 +1723,7 @@
 			   	 COALESCE(day_25, 0) + COALESCE(day_26, 0) + COALESCE(day_27, 0) + COALESCE(day_28, 0) +
 			   	 COALESCE(day_29, 0) + COALESCE(day_30, 0) + COALESCE(day_31, 0)
 			   )
-				<if test='reserve_supply_yn == "Y"'>- COALESCE(RS.vat, 0)</if>
+				<if test='reserve_supply_yn == "Y"'>END</if>
 			) AS total
 				FROM tb_account_tally_sheet T
 				JOIN tb_account_mapping T2
@@ -3379,6 +3371,9 @@
 		         WHEN 43 THEN '영업'
 		         WHEN 51 THEN '신규영업정보'
 		         WHEN 52 THEN '마케팅활동'
+		         <!-- 현장 공지(board_type=FIELD) 운영 중분류 -->
+		         WHEN 1011 THEN '테마특식'
+		         WHEN 1012 THEN '메뉴개발'
 		         ELSE ''
 		       END AS middle_type_nm,
 		       DATE_FORMAT(n.expire_dt, '%Y-%m-%d') AS expire_dt,
@@ -3480,6 +3475,9 @@
 		         WHEN 43 THEN '영업'
 		         WHEN 51 THEN '신규영업정보'
 		         WHEN 52 THEN '마케팅활동'
+		         <!-- 현장 공지(board_type=FIELD) 운영 중분류 -->
+		         WHEN 1011 THEN '테마특식'
+		         WHEN 1012 THEN '메뉴개발'
 		         ELSE ''
 		       END AS middle_type_nm,
 		       DATE_FORMAT(n.expire_dt, '%Y-%m-%d') AS expire_dt,

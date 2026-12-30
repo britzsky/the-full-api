@@ -4709,6 +4709,17 @@
 		    C.middle_category = R.middle_category, C.applied_margin_rate = R.margin_rate
 	</update>
 
+	<!-- 웰스토리에서 받은 하루치 매입을 적립금 계산용으로 저장 (재수집하면 같은 sale_id에 덮어씀) -->
+	<insert id="WelstoryReservePurchaseSave" parameterType="map">
+		INSERT INTO tb_welstory_reserve_purchase (sale_id, account_id, sale_date, supply_amount, vat, reg_dt)
+		VALUES (#{sale_id}, #{account_id}, #{saleDate}, #{total} - #{vat}, #{vat}, NOW())
+		ON DUPLICATE KEY UPDATE
+			sale_date = VALUES(sale_date),
+			supply_amount = VALUES(supply_amount),
+			vat = VALUES(vat),
+			mod_dt = NOW()
+	</insert>
+
 	<!-- 집계표 합계 수정 제한에 사용할 도소매 웰스토리 상세 보유 일자의 판가 합계 조회 -->
 	<select id="WelstoryDetailBackedPurchaseDates" parameterType="map" resultType="hashmap">
 		SELECT DAY(P.saleDate) AS day_no, SUM(IFNULL(P.total, 0)) AS total
