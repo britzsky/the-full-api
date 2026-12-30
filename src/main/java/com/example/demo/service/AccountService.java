@@ -1445,6 +1445,12 @@ public class AccountService {
 		return Long.signum(costUnit) * sale;
 	}
 
+	// 아워홈 API 매입(sale_id 끝이 _OH) 중 아워홈이 이익률 없이 원가 그대로 파는 '면세상품' 품목인지 판단하는 함수
+	// 이 품목은 판가와 원가가 같다. '과세' 품목은 아워홈도 이익률을 붙이므로 대상이 아니다
+	static boolean isOurhomeNoMarginItem(String saleId, String name) {
+		return saleId != null && saleId.endsWith("_OH") && name != null && "면세상품".equals(name.strip());
+	}
+
 	// 판가 품목 1줄의 공급가·부가세를 구하는 함수: 공급가 = 반올림(판가 단가 × 수량), 과세면 부가세 = 반올림(공급가 × 10%)
 	// 반환: {공급가, 부가세}. 음수 수량은 절댓값으로 반올림해 취소·재출고 줄이 정확히 상쇄되게 한다
 	static long[] marginSaleLine(long saleUnit, double qty, boolean taxable) {
@@ -1522,10 +1528,11 @@ public class AccountService {
 		if (rate == null)
 			return;
 		// 판가 detail 금액이 원가와 같은 품목 = 원가로 막 들어온 품목 → 판가로 바꾼다 (API 품목은 이미 달라서 건드리지 않음)
+		// 아워홈 '면세상품'은 판가가 원래 원가와 같은 품목이라 제외한다
 		for (Integer id : accountMapper.MainDetailIdsEqualToCost(param)) {
 			param.put("item_id", id);
 			Map<String, Object> cost = accountMapper.CostDetailGet(param);
-			if (cost != null)
+			if (cost != null && !isOurhomeNoMarginItem(saleId, asText(cost.get("name"))))
 				accountMapper.AccountPurchaseDetailSave(marginSaleDetailFromCost(cost, rate));
 		}
 	}
@@ -3707,7 +3714,10 @@ public class AccountService {
 
 			if (marginTarget) {
 				// 판가: 원가 단가(salsUcost) × 이익률 → 10원 단위 반올림 → × 출고수량 → 과세면 부가세 10%
-				long[] sale = marginSaleLine(ourhomeSaleUnitPrice(closeUnit, rate), qty, taxable);
+				// '면세상품'은 아워홈이 이익률 없이 팔아 원가 단가를 그대로 쓴다
+				long saleUnit = isOurhomeNoMarginItem(saleId, line.path("goodnm").asText("")) ? closeUnit
+						: ourhomeSaleUnitPrice(closeUnit, rate);
+				long[] sale = marginSaleLine(saleUnit, qty, taxable);
 				long saleAmount = sale[0] + sale[1];
 				Map<String, Object> saleDetail = new HashMap<>(detail);
 				// 판가는 단가가 10원 단위가 아닐 수 있어 수량 1, 단가 = 금액으로 넣는다 (화면 수량×단가 재계산과 일치)
