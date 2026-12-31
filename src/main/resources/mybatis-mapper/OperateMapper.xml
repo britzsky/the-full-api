@@ -5108,6 +5108,9 @@
 			R.start_time,
 			R.end_time,
 			DATE_FORMAT(R.act_join_dt, '%Y-%m-%d') AS act_join_dt,
+			<!-- 근무타입과 급여 (근무타입이 시급이면 급여 값이 시급, 계약서 시급 자동 입력용) -->
+			R.idx,
+			R.salary,
 			'Y' AS rec_yn
 		FROM tb_account_rec_management R
 		WHERE R.account_id = #{account_id}
@@ -5260,6 +5263,8 @@
 			C.contract_id,
 			C.account_id,
 			A.account_name,
+			<!-- 학교 거래처 여부 (account_type 5: 학교, 학교 전용 조항 문구 표시 기준) -->
+			CASE WHEN A.account_type = 5 THEN 'Y' ELSE 'N' END AS school_yn,
 			C.member_id,
 			C.member_type,
 			C.contract_kind,
@@ -5341,7 +5346,8 @@
 			address = #{address},
 			dispatch_terms = CASE WHEN #{member_type} = '파출'
 				THEN COALESCE(#{dispatch_terms,jdbcType=VARCHAR}, dispatch_terms)
-				ELSE NULL END,
+				<!-- 직원은 시급제일 때만 임금 단위가 들어오고, 월급제는 NULL -->
+				ELSE #{dispatch_terms,jdbcType=VARCHAR} END,
 			contract_dt = #{contract_dt},
 			contract_start_dt = #{contract_start_dt},
 			contract_end_dt = #{contract_end_dt},
@@ -5527,6 +5533,8 @@
 			COALESCE(C.cor_type, M.cor_type) AS cor_type,
 			C.account_id,
 			A.account_name,
+			<!-- 학교 거래처 여부 (account_type 5: 학교, 학교 전용 조항 문구 표시 기준) -->
+			CASE WHEN A.account_type = 5 THEN 'Y' ELSE 'N' END AS school_yn,
 			C.pdf_file_path,
 			<!-- 최종 수정일시: 서명 저장 시 그 사이 ERP 수정이 없었는지 확인하는 기준값 -->
 			DATE_FORMAT(C.mod_dt, '%Y-%m-%d %H:%i:%s') AS mod_dt,

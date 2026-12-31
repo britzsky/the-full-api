@@ -895,6 +895,9 @@ public class OperateController {
                 terms.addProperty(key, value);
             }
             paramMap.put("dispatch_terms", terms.toString());
+        } else if ("직원".equals(memberType) && dispatchTerms instanceof Map<?, ?> values && "시".equals(values.get("wage_unit"))) {
+            // 시급제 직원은 임금 단위만 저장하고 시급 금액은 base_pay에 저장한다 (월급제는 NULL)
+            paramMap.put("dispatch_terms", "{\"wage_unit\":\"시\"}");
         }
 
         // 수기 입력 주민등록번호 (빈 값은 NULL → 직원·파출 정보의 주민번호 사용)

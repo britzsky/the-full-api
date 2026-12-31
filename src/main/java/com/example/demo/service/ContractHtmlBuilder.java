@@ -45,6 +45,13 @@ public final class ContractHtmlBuilder {
 		return "파출".equals(row.get("member_type"));
 	}
 
+	// 임금 단위가 시급인 계약서인지 확인 (dispatch_terms JSON의 wage_unit, 직원 계약서는 시급제일 때만 저장됨)
+	private static boolean isHourly(Map<String, Object> row) {
+		if (row.get("dispatch_terms") == null) return false;
+		JsonElement unit = JsonParser.parseString(String.valueOf(row.get("dispatch_terms"))).getAsJsonObject().get("wage_unit");
+		return unit != null && "시".equals(unit.getAsString());
+	}
+
 	static String defaultDispatchClauses() {
 		return DispatchResources.CLAUSES;
 	}
@@ -78,6 +85,25 @@ public final class ContractHtmlBuilder {
 		}
 		return clauses.toString();
 	}
+
+	// 조항 본문에서 학교 거래처 계약서에만 넣을 줄 앞에 쓰는 표시 (ERP ContractForm.js SCHOOL_TOKEN과 같은 값)
+	private static final String SCHOOL_TOKEN = "{{학교}}";
+
+	// 학교 전용 줄 정리: 학교 계약서는 표시만 지워 일반 문구로 넣고, 그 외 거래처 계약서는 그 줄을 뺀다
+	static String applySchoolLines(String clausesJson, boolean school) {
+		if (!clausesJson.contains(SCHOOL_TOKEN)) return clausesJson;
+		var clauses = JsonParser.parseString(clausesJson).getAsJsonArray();
+		for (JsonElement item : clauses) {
+			JsonObject clause = item.getAsJsonObject();
+			String body = java.util.Arrays.stream(clause.get("body").getAsString().split("\n", -1))
+					.filter(line -> school || !line.contains(SCHOOL_TOKEN))
+					.map(line -> line.replace(SCHOOL_TOKEN, ""))
+					.collect(java.util.stream.Collectors.joining("\n"));
+			clause.addProperty("body", body);
+		}
+		return clauses.toString();
+	}
+
 	// 앱 서명칸에서 보낸 서명 이미지 형식 (PNG data URL)
 	private static final java.util.regex.Pattern SIGN_IMAGE_PATTERN = java.util.regex.Pattern
 			.compile("data:image/png;base64,[A-Za-z0-9+/=]+");
@@ -97,6 +123,11 @@ public final class ContractHtmlBuilder {
 		String html = dispatch
 				? DispatchResources.TEMPLATE.replace("{{clauses}}", dispatchSections(clausesJson))
 				: loadTemplate().replace("{{clauses}}", clauseRows(clausesJson));
+		// 시급제 직원 계약서: 제7조 임금표 자리에 시급 한 줄을 넣고, 제3조의 1개월 소정근로시간은 표시하지 않음
+		if (!dispatch && isHourly(row)) {
+			html = html.replace(PAY_TABLE, "<div class=\"ln\">&nbsp;&nbsp;&nbsp;시급 : {{base_pay}}원</div>")
+					.replaceAll(",?\\s*1개월\\s*\\{\\{month_work_hours\\}\\}\\s*시간", "");
+		}
 
 		if (dispatch) html = html.replace("{{intro_name}}", underline(text(row.get("name")), 5));
 		html = html.replace("{{name}}", text(row.get("name")));

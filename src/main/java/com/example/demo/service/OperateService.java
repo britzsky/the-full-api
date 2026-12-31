@@ -399,10 +399,12 @@ public class OperateService {
 	}
 
 	// 파출은 법인 회사 정보를 사용하며 조항은 전용 양식에서 가져온다.
+	// 학교 전용 줄은 학교 거래처(school_yn = Y)의 계약서에만 넣는다.
 	private String contractClauses(Map<String, Object> row) {
 		int type = ContractHtmlBuilder.isDispatch(row) ? 3
 				: ("2".equals(String.valueOf(row.get("cor_type")).trim()) ? 2 : 1);
-		return templateClauses(type, operateMapper.ContractTemplate(type));
+		return ContractHtmlBuilder.applySchoolLines(templateClauses(type, operateMapper.ContractTemplate(type)),
+				"Y".equals(row.get("school_yn")));
 	}
 
 	// 근로계약서 -> ERP 계약서 보기 PDF (서명 완료 건은 저장된 서명본, 서명 전 건은 현재 조항 양식으로 바로 생성)
