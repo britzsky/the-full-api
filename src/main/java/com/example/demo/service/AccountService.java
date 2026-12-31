@@ -1767,9 +1767,10 @@ public class AccountService {
 		return taxCode != null && String.valueOf(taxCode).trim().toUpperCase().startsWith("CONS");
 	}
 
-	// 아워홈 품목이 소모품인지 판정하는 함수: 대분류 '생활용품류'이거나 품목명 끝에 [M+6자리] 코드가 있으면 소모품
+	// 아워홈 품목이 소모품인지 판정하는 함수: 대분류가 '생활용품류'(세제·장갑 등)·'문화용품류'(문구/팬시 등)이거나 품목명 끝에 [M+6자리] 코드가 있으면 소모품
 	static boolean ourhomeIsConsumable(String goodnmClass2, String goodnm) {
-		return "생활용품류".equals(goodnmClass2) || (goodnm != null && OURHOME_SUPPLY_CODE.matcher(goodnm).find());
+		return "생활용품류".equals(goodnmClass2) || "문화용품류".equals(goodnmClass2)
+				|| (goodnm != null && OURHOME_SUPPLY_CODE.matcher(goodnm).find());
 	}
 
 	// 회계가 직접 바꾼 상품구분(itemType)을 재수집 상세에 되살리는 함수.
@@ -3685,7 +3686,7 @@ public class AccountService {
 			vat += lineVat;
 			tax += lineTax;
 			taxFree += taxable ? 0 : supply;
-			// 아워홈 대분류 '생활용품류'(세제·장갑 등)이거나 품목명 끝에 [M+6자리] 코드가 있는 비품은 소모품, 나머지는 식재료
+			// 아워홈 대분류 '생활용품류'(세제·장갑 등)·'문화용품류'(문구/팬시 등)이거나 품목명 끝에 [M+6자리] 코드가 있는 비품은 소모품, 나머지는 식재료
 			boolean isCons = ourhomeIsConsumable(line.path("goodnmClass2").asText(), line.path("goodnm").asText(""));
 			String ordKey = line.path("ordKeyVal").asText();
 
